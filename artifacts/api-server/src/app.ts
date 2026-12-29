@@ -78,7 +78,7 @@ app.use(authMiddleware);
 app.use("/api", router);
 
 // Centralized API error handling (Zod validation -> 400, malformed JSON -> 400, unexpected -> 500)
-app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
+app.use((err: any, req: any, res: any, _next: any) => {
   if (err instanceof ZodError) {
     res.status(400).json({
       error: "Validation error",
