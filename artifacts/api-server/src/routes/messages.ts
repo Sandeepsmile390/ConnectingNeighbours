@@ -1,7 +1,8 @@
 import { Router } from "express";
-import { db, messagesTable, neighborhoodUsersTable, eq, desc, and, or } from "@workspace/db";
+import { db, messagesTable, neighborhoodUsersTable, eq, desc, and, or, sql } from "@workspace/db";
 import { SendMessageBody, EditMessageBody, EditMessageParams, DeleteMessageParams } from "@workspace/api-zod";
 import { getOrCreateNeighborhoodUser } from "./users.js";
+import { parsePositiveInt, sendBadId } from "../lib/http.js";
 
 const router = Router();
 
@@ -59,16 +60,21 @@ router.get("/messages/conversations", async (req, res) => {
     }
   }
 
-  // Count unread messages
-  for (const [neighborId, conv] of conversationsMap.entries()) {
-    const unreadMsgs = await db.query.messagesTable.findMany({
-      where: and(
-        eq(messagesTable.senderId, neighborId),
-        eq(messagesTable.receiverId, myId),
-        eq(messagesTable.isRead, false)
-      ),
-    });
-    conv.unreadCount = unreadMsgs.length;
+  // Single grouped query for unread counts (eliminates N+1 query loop)
+  if (conversationsMap.size > 0) {
+    const unreadRows = await db
+      .select({
+        senderId: messagesTable.senderId,
+        count: sql<number>`count(*)`,
+      })
+      .from(messagesTable)
+      .where(and(eq(messagesTable.receiverId, myId), eq(messagesTable.isRead, false)))
+      .groupBy(messagesTable.senderId);
+
+    for (const row of unreadRows) {
+      const conv = conversationsMap.get(row.senderId);
+      if (conv) conv.unreadCount = Number(row.count);
+    }
   }
 
   res.json(Array.from(conversationsMap.values()));
@@ -81,7 +87,8 @@ router.get("/messages/:neighborId", async (req, res) => {
   if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
 
   const myId = nbUser.id;
-  const neighborId = Number(req.params.neighborId);
+  const neighborId = parsePositiveInt(req.params.neighborId);
+  if (!neighborId) { sendBadId(res, "neighbor ID"); return; }
 
   // Fetch messages between these two users
   const messages = await db.query.messagesTable.findMany({
@@ -114,9 +121,9 @@ router.delete("/messages/clear/:neighborId", async (req, res) => {
 
   try {
     const myId = nbUser.id;
-    const neighborId = Number(req.params.neighborId);
+    const neighborId = parsePositiveInt(req.params.neighborId);
 
-    if (isNaN(neighborId)) {
+    if (!neighborId) {
       res.status(400).json({ error: "Invalid neighbor ID" });
       return;
     }
@@ -150,6 +157,10 @@ router.post("/messages", async (req, res) => {
     where: eq(neighborhoodUsersTable.id, body.receiverId),
   });
   if (!receiver) { res.status(404).json({ error: "Receiver not found" }); return; }
+  if (nbUser.colonyId && receiver.colonyId !== nbUser.colonyId) {
+    res.status(403).json({ error: "Forbidden: You can only message neighbors in your colony" });
+    return;
+  }
 
   const [msg] = await db.insert(messagesTable).values({
     senderId: myId,

@@ -58,7 +58,7 @@ router.post("/ai/query", async (req, res) => {
 
     // 2. Format database context concisely
     const listingsContext = activeListings.map(l => 
-      `- ${l.listing.title} (${l.listing.type === "free" ? "FREE" : `$${l.listing.price}`}, Category: ${l.listing.category}) - Offered by ${l.seller.name} in apartment ${l.seller.apartment || "N/A"}. Description: ${l.listing.description}`
+      `- ${l.listing.title} (${l.listing.type === "free" ? "FREE" : `₹${l.listing.price}`}, Category: ${l.listing.category}) - Offered by ${l.seller.name} in apartment ${l.seller.apartment || "N/A"}. Description: ${l.listing.description}`
     ).join("\n");
 
     const alertsContext = activeAlerts.map(a => 

@@ -1,128 +1,90 @@
-# 🤝 Connecting Neighbors
+# Connecting Neighbors
 
-A premium hyperlocal community platform designed for residential societies and colonies to connect, share resources, list accommodations, trade in local marketplaces, coordinate rides, report safety issues, and build strong neighborhood relationships.
-
----
-
-## 🛠️ Technology Stack
-
-Connecting Neighbors is structured as a type-safe TypeScript monorepo using **pnpm workspaces**:
-
-* **Monorepo Engine**: `pnpm` Workspaces
-* **Frontend (Web)**: React 19 + Vite + Wouter Routing + TanStack Query + TailwindCSS + shadcn/ui + Framer Motion
-* **Mobile App**: Expo (React Native) with custom liquid glass styling and AsyncStorage token persistence
-* **Backend API**: Express 5 + Winston Logger + Express-Session
-* **Database & ORM**: PostgreSQL + Drizzle ORM + Drizzle Zod
-* **Data Validation**: Zod
-* **Auth Hook**: Replit Auth (OpenID Connect with PKCE)
-* **API Codegen**: Orval (generates frontend hooks and typescript endpoints directly from the OpenAPI YAML spec)
-* **Bundler & Tooling**: esbuild & TypeScript 5.9
+A calm, verified hyperlocal community platform for residential societies and colonies — redesigned with **Flutter 3.32 (Web + Android)** and backed by a hardened **Node.js + Express + Drizzle ORM + PostgreSQL** API.
 
 ---
 
-## 🏗️ Monorepo Architecture
+## Architecture
 
-The project is structured logically into separate workspaces and shared packages:
-
-```
+```text
 ├── artifacts/
-│   ├── connecting-neighbors/  # Vite + React Web Application (served at /)
-│   ├── api-server/            # Express.js API Server (served at /api)
-│   └── neighbors-mobile/      # Expo React Native App (preview at /mobile/)
+│   ├── connecting_neighbors_flutter/  # Production Flutter Web + Android app (v2.0.0+200)
+│   ├── api-server/                    # Hardened Express 5 + TypeScript API (/api)
+│   ├── connecting-neighbors/          # Legacy React + Vite web app (kept for zero-downtime cutover)
+│   └── neighbors-mobile/              # Legacy Expo React Native app
 └── lib/
-    ├── api-spec/              # OpenAPI Spec (openapi.yaml) - Single source of truth
-    ├── api-client-react/      # Generated TanStack Query React hooks (shared by web + mobile)
-    ├── api-zod/               # Generated Zod validation schemas
-    ├── db/                    # Drizzle ORM schema, relations, & PostgreSQL connections
-    └── replit-auth-web/       # Client authentication hooks (useAuth)
+    ├── api-spec/                      # OpenAPI 3.1 specification
+    ├── api-client-react/              # Legacy generated React Query hooks
+    ├── api-zod/                       # Shared Zod request/response schemas
+    └── db/                            # Drizzle ORM schema & PostgreSQL client
 ```
 
 ---
 
-## 🌟 Key Features
+## Flutter App (`artifacts/connecting_neighbors_flutter`)
 
-### 🏡 Colony Hub Division & Verification
-* **Colony Registration**: Neighbors can register new colonies and automatically become the administrator for that colony.
-* **Residency Verification**: Neighbors choose the colony they belong to on registration. Their status is "Pending" until approved by the colony administrator.
-* **Verified Residency Badges**: Approved neighbors receive a verified resident badge (green checkmark icon) next to their name in posts, comments, and the member directory.
-* **Admin Dashboard**: Colony admins can view, review, and approve incoming residency requests in a dedicated control panel.
+- **Platforms:** Android (`com.connectingneighbors.mobile`, `versionCode: 200`) & Responsive Web (Desktop sidebar, Tablet rail, Mobile bottom navigation)
+- **Design System:** Calm editorial surfaces, Emerald-Teal accent (`#0D9488` light / `#2DD4BF` dark), Inter typography, 4/8px grid, hairline borders, 48px touch targets, Light/Dark/System themes
+- **State & Routing:** Riverpod 3 + GoRouter + Dio + `flutter_secure_storage` + `shared_preferences` offline cache
+- **Screens:** Login & APK download card, Colony Onboarding, Home Dashboard, Community Feed (search, categories, bookmarks, edit/delete, comments), Marketplace (responsive grid, INR formatting, sort/filter, bookmarks, seller chat), Events (Upcoming/Going/Past, native date/time pickers, RSVP), Safety Alerts (severity levels, emergency confirmation, resolve/delete), Shared Resources, Hostels & PG Rentals, Colony Hub & Admin Verification Queue, Neighbors Directory, Private Messaging (split-pane on desktop, AppState-aware polling, edit/delete/clear), AI Neighborhood Guide, Notifications Centre, Profile & Settings, Guidelines, and Feedback.
 
-### 🏠 Hostels & Room Accommodations Registry
-* **Rentals Listings**: A dedicated portal to browse PGs, hostels, and shared flats inside the society or surrounding sectors.
-* **Smart Search & Filters**: Search listings dynamically by name or details, and filter listings by specific colonies.
-* **Posting Slot Form**: Allows verified residents to post rental accommodations with detailed pricing (in ₹), description, amenities, and contact info.
+### Commands
 
-### 🤖 Gemini AI Neighborhood Guide
-* **Real-time Local Expert**: A chatbot assistant integrating a Google Gemini model (`gemini-2.5-flash`) to answer neighbor inquiries.
-* **Live Context Infusion**: Automatically pulls active marketplace listings, events, safety alerts, resource sharing items, and verified members directly from the database and inserts them into the AI's prompt context.
-* **Quick Action Cards**: Ready-made buttons to ask the AI about upcoming events, active listings, or resources to borrow.
+```bash
+cd artifacts/connecting_neighbors_flutter
+flutter pub get
+dart analyze
+flutter test
+flutter build web --release
+flutter build apk --release
+```
 
-### 🔔 Native Notifications & Synthesized Audio Chimes
-* **HTML5 Push Notifications**: Informs the user in real-time when new alerts, resources, or events are posted.
-* **Web Audio API Alerts**: Programmatic, high-fidelity sound notifications synthesized dynamically via oscillator nodes, removing the need for loading bulky external audio files (MP3/WAV).
+To point at a custom backend URL:
 
-### 💬 Community Feed, Marketplace & Resources
-* **Categorized Feed**: Post messages under categories: General, Announcement, Help Needed, Lost & Found, Recommendations, and Safety.
-* **Local Marketplace**: Sell, rent, or giveaway items within the neighborhood.
-* **Resource Sharing**: Coordinate local rides, borrow tools, trade babysitting/childcare, or offer services.
-* **Events & RSVP**: Coordinate block parties, clean-ups, or local events, with automatic RSVP counting.
-* **Social Connections**: Profile cards support linking social profiles (Twitter/X, Facebook, LinkedIn, Instagram, GitHub) directly to the neighbor's directory card.
-* **Feedback Section**: Dedicated Bug/Suggestion report card with star ratings, category dropdowns, and experience comments.
-* **Terms & Guidelines**: Static guidelines document laying out safety rules and standards for verified residents.
+```bash
+flutter build apk --release --dart-define=API_BASE_URL=https://your-api.vercel.app
+```
+
+### Android Release Signing (Upgrading Existing Installs)
+
+Copy `android/key.properties.example` to `android/key.properties` (git-ignored) and populate it with the signing keystore exported from your EAS project (`eas credentials --platform android`) so existing `1.0.x` users can upgrade in place without uninstalling. Without `android/key.properties`, local builds fall back to the debug key for testing only.
 
 ---
 
-## 💾 Database Schema
+## Backend API (`artifacts/api-server`)
 
-The database relies on Drizzle ORM tables defined in `@workspace/db`:
+Key security and reliability improvements:
 
-1. `users` — Base identity users mapping Replit OAuth records.
-2. `neighborhood_users` — Profiles with `name`, `apartment`, `phone`, `avatarUrl`, social URLs, colony details, verification state, and admin parameters.
-3. `colonies` — Colony registry containing addresses, description, and administrator ID.
-4. `posts` / `post_likes` / `comments` — Interactive community board files.
-5. `listings` — Buy/sell/rent items for the marketplace.
-6. `events` / `event_rsvps` — Neighborhood events and RSVP states.
-7. `alerts` — Critical safety warnings tagged by severity level.
-8. `resources` — Offers of items, services, or ride shares.
-9. `hostels` — Room rental and PG accommodation registry.
-10. `feedbacks` — App feedback details.
+- Removed hardcoded administrator passwords across API and legacy web client.
+- `/api/auth/promote-admin` now requires `ADMIN_BOOTSTRAP_SECRET` verified with `crypto.timingSafeEqual` (disabled when unset).
+- `/api/auth/dev-login` is disabled in production and gated behind `ENABLE_DEV_LOGIN=true`.
+- Added allowlisted `web_redirect` support (session token delivered via `#token=` URL fragment) and `connectingneighbors://` deep-link support alongside `neighbors-mobile://`.
+- Centralized Express 5 error handler returning structured `400` responses for Zod validation and JSON parse errors.
+- Atomic database transactions for post likes, comment counters, and event RSVPs.
+- Eliminated N+1 unread-count query in `GET /api/messages/conversations`.
+- Fixed colony privilege leak in `POST /api/colonies/join` and cross-colony injection in `POST /api/hostels`.
+- Added `PUT /api/posts/:id`, `DELETE /api/events/:id`, `DELETE /api/alerts/:id`, `PATCH /api/resources/:id`, `PATCH/DELETE /api/hostels/:id`.
+- Environment-configurable `GET /api/app-version` (`APP_LATEST_VERSION`, `APP_MIN_SUPPORTED_VERSION`, `APP_VERSION_CODE`, `APP_APK_URL`, `APP_RELEASE_NOTES`).
+- Updated AI Assistant context currency formatting from `$` to `₹` (INR).
 
----
+### Required Backend Environment Variables
 
-## 🚀 Getting Started & Local Development
-
-### Prerequisites
-Make sure you have [Node.js](https://nodejs.org/) (version 20 or higher) and [pnpm](https://pnpm.io/) installed.
-
-### Environment Setup
-Create a `.env` file in `artifacts/api-server/` with the following variables:
 ```env
 DATABASE_URL=postgresql://user:password@host/dbname?sslmode=require
-SESSION_SECRET=your_session_secret
-GEMINI_API_KEY=your_gemini_api_key
+GOOGLE_CLIENT_ID=...
+GOOGLE_CLIENT_SECRET=...
+GEMINI_API_KEY=...
+# Optional:
+ALLOWED_WEB_REDIRECT_ORIGINS=https://your-flutter-web.vercel.app
+ADMIN_BOOTSTRAP_SECRET=...
+APP_LATEST_VERSION=2.0.0
+APP_VERSION_CODE=200
+APP_APK_URL=https://github.com/Sandeepsmile390/ConnectingNeighbours/releases/download/v2.0.0/ConnectingNeighbors-v2.0.0.apk
+APP_RELEASE_NOTES=Full Flutter redesign for Android and Web.
 ```
 
-### Initial Workspace Build
-Run the build from the root directory to generate all dependency layers:
-```bash
-# Install dependencies
-pnpm install
+---
 
-# Build workspace packages & api codegen specs
-pnpm run build
-```
+## Deploying Flutter Web on Vercel
 
-### Development Servers
-Run the dev commands concurrently to spin up the React frontend and Express server:
-```bash
-# Start backend Express server
-pnpm --filter @workspace/api-server dev
-
-# Start frontend Vite server
-pnpm --filter @workspace/connecting-neighbors dev
-```
-
-### Key Commands
-* `pnpm run typecheck` — Runs compiler check across all packages in the workspace.
-* `pnpm --filter @workspace/api-spec run codegen` — Regenerates Orval React Query hooks and Zod validators when `openapi.yaml` changes.
-* `pnpm --filter @workspace/db run push` — Syncs local schema changes to your Neon PostgreSQL instance.
+A standalone `artifacts/connecting_neighbors_flutter/vercel.json` is included (`outputDirectory: build/web` with SPA rewrites and immutable asset caching). Run `flutter build web --release` inside `artifacts/connecting_neighbors_flutter` and deploy with Vercel when you are ready to cut over from the legacy React site.

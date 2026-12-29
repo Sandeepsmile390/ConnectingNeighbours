@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { db, alertsTable, neighborhoodUsersTable, eq, desc } from "@workspace/db";
 import { CreateAlertBody } from "@workspace/api-zod";
 import { getOrCreateNeighborhoodUser } from "./users.js";
+import { parsePositiveInt, sendBadId } from "../lib/http.js";
 
 const router = Router();
 
@@ -54,6 +55,10 @@ router.post("/alerts", async (req, res) => {
   if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
 
   const body = CreateAlertBody.parse(req.body);
+  if (!nbUser.colonyId) {
+    res.status(403).json({ error: "Please join a colony before posting an alert" });
+    return;
+  }
   const [alert] = await db.insert(alertsTable).values({
     reporterId: nbUser.id,
     ...body,
@@ -69,7 +74,8 @@ router.post("/alerts/:id/resolve", async (req, res) => {
   if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
 
   try {
-    const alertId = Number(req.params.id);
+    const alertId = parsePositiveInt(req.params.id);
+    if (!alertId) { sendBadId(res, "alert ID"); return; }
     const [alert] = await db.select().from(alertsTable).where(eq(alertsTable.id, alertId)).limit(1);
     if (!alert) {
       res.status(404).json({ error: "Alert not found" });
@@ -100,6 +106,32 @@ router.post("/alerts/:id/resolve", async (req, res) => {
     req.log.error({ err }, "Failed to resolve alert");
     res.status(500).json({ error: "Failed to resolve alert" });
   }
+});
+
+// DELETE /alerts/:id - Delete safety alert (reporter or colony admin)
+router.delete("/alerts/:id", async (req, res) => {
+  if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
+  const nbUser = await getOrCreateNeighborhoodUser(req);
+  if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
+
+  const alertId = parsePositiveInt(req.params.id);
+  if (!alertId) { sendBadId(res, "alert ID"); return; }
+
+  const alert = await db.query.alertsTable.findFirst({
+    where: eq(alertsTable.id, alertId),
+    with: { reporter: true },
+  });
+  if (!alert) { res.status(404).json({ error: "Alert not found" }); return; }
+
+  const isReporter = alert.reporterId === nbUser.id;
+  const isColonyAdmin = nbUser.isColonyAdmin && nbUser.colonyId === (alert as any).reporter.colonyId;
+  if (!isReporter && !isColonyAdmin) {
+    res.status(403).json({ error: "Forbidden: Only the reporter or a colony admin can delete this alert" });
+    return;
+  }
+
+  await db.delete(alertsTable).where(eq(alertsTable.id, alertId));
+  res.status(204).send();
 });
 
 export default router;

@@ -26,12 +26,13 @@ export default function Login() {
   }, []);
 
   const handleAdminVerify = () => {
-    if (password === "Admin@1234") {
-      localStorage.setItem("intended_role", "admin");
-      login();
-    } else {
-      setError("Incorrect administrator password.");
+    if (!password.trim()) {
+      setError("Please enter the administrator verification code.");
+      return;
     }
+    sessionStorage.setItem("intended_role", "admin");
+    sessionStorage.setItem("pending_admin_secret", password.trim());
+    login();
   };
 
   return (

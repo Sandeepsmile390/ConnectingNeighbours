@@ -1,7 +1,8 @@
 import { Router, type IRouter } from "express";
-import { db, eventsTable, eventRsvpsTable, neighborhoodUsersTable, eq, and, desc } from "@workspace/db";
+import { db, eventsTable, eventRsvpsTable, neighborhoodUsersTable, eq, and, desc, sql } from "@workspace/db";
 import { CreateEventBody } from "@workspace/api-zod";
 import { getOrCreateNeighborhoodUser } from "./users.js";
+import { parsePositiveInt, sendBadId } from "../lib/http.js";
 
 const router = Router();
 
@@ -65,6 +66,14 @@ router.post("/events", async (req, res) => {
   if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
 
   const body = CreateEventBody.parse(req.body);
+  if (!nbUser.colonyId) {
+    res.status(403).json({ error: "Please join a colony before creating an event" });
+    return;
+  }
+  if (body.endsAt && body.endsAt < body.startsAt) {
+    res.status(400).json({ error: "Event end time cannot be before start time" });
+    return;
+  }
   const [event] = await db.insert(eventsTable).values({
     organizerId: nbUser.id,
     ...body,
@@ -74,9 +83,11 @@ router.post("/events", async (req, res) => {
 });
 
 router.get("/events/:id", async (req, res) => {
-  const id = Number(req.params.id);
+  const id = parsePositiveInt(req.params.id);
+  if (!id) { sendBadId(res, "event ID"); return; }
   const nbUser = await getOrCreateNeighborhoodUser(req);
-  const myId = nbUser?.id;
+  if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
+  const myId = nbUser.id;
 
   const event = await db.query.eventsTable.findFirst({
     where: eq(eventsTable.id, id),
@@ -84,12 +95,44 @@ router.get("/events/:id", async (req, res) => {
   });
 
   if (!event) { res.status(404).json({ error: "Event not found" }); return; }
+  if ((event as any).organizer.colonyId !== nbUser.colonyId) {
+    res.status(403).json({ error: "Forbidden: Event belongs to another colony" });
+    return;
+  }
 
-  const rsvped = myId
-    ? !!(await db.query.eventRsvpsTable.findFirst({ where: and(eq(eventRsvpsTable.eventId, id), eq(eventRsvpsTable.userId, myId)) }))
-    : false;
+  const rsvped = !!(await db.query.eventRsvpsTable.findFirst({
+    where: and(eq(eventRsvpsTable.eventId, id), eq(eventRsvpsTable.userId, myId)),
+  }));
 
   res.json(formatEvent(event, (event as any).organizer, rsvped));
+});
+
+router.delete("/events/:id", async (req, res) => {
+  if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
+  const nbUser = await getOrCreateNeighborhoodUser(req);
+  if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
+
+  const id = parsePositiveInt(req.params.id);
+  if (!id) { sendBadId(res, "event ID"); return; }
+
+  const event = await db.query.eventsTable.findFirst({
+    where: eq(eventsTable.id, id),
+    with: { organizer: true },
+  });
+  if (!event) { res.status(404).json({ error: "Event not found" }); return; }
+
+  const isOrganizer = event.organizerId === nbUser.id;
+  const isColonyAdmin = nbUser.isColonyAdmin && nbUser.colonyId === (event as any).organizer.colonyId;
+  if (!isOrganizer && !isColonyAdmin) {
+    res.status(403).json({ error: "Forbidden: Only the organizer or a colony admin can delete this event" });
+    return;
+  }
+
+  await db.transaction(async (tx) => {
+    await tx.delete(eventRsvpsTable).where(eq(eventRsvpsTable.eventId, id));
+    await tx.delete(eventsTable).where(eq(eventsTable.id, id));
+  });
+  res.status(204).send();
 });
 
 router.post("/events/:id/rsvp", async (req, res) => {
@@ -97,20 +140,43 @@ router.post("/events/:id/rsvp", async (req, res) => {
   const nbUser = await getOrCreateNeighborhoodUser(req);
   if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
 
-  const id = Number(req.params.id);
-  const existing = await db.query.eventRsvpsTable.findFirst({
-    where: and(eq(eventRsvpsTable.eventId, id), eq(eventRsvpsTable.userId, nbUser.id)),
+  const id = parsePositiveInt(req.params.id);
+  if (!id) { sendBadId(res, "event ID"); return; }
+
+  const eventWithOrg = await db.query.eventsTable.findFirst({
+    where: eq(eventsTable.id, id),
+    with: { organizer: true },
+  });
+  if (!eventWithOrg) { res.status(404).json({ error: "Event not found" }); return; }
+  if ((eventWithOrg as any).organizer.colonyId !== nbUser.colonyId) {
+    res.status(403).json({ error: "Forbidden: Event belongs to another colony" });
+    return;
+  }
+
+  const result = await db.transaction(async (tx) => {
+    const existing = await tx.query.eventRsvpsTable.findFirst({
+      where: and(eq(eventRsvpsTable.eventId, id), eq(eventRsvpsTable.userId, nbUser.id)),
+    });
+
+    if (existing) {
+      await tx.delete(eventRsvpsTable).where(eq(eventRsvpsTable.id, existing.id));
+      const [event] = await tx
+        .update(eventsTable)
+        .set({ rsvpCount: sql`GREATEST(0, ${eventsTable.rsvpCount} - 1)` })
+        .where(eq(eventsTable.id, id))
+        .returning();
+      return { rsvped: false, rsvpCount: event.rsvpCount };
+    }
+    await tx.insert(eventRsvpsTable).values({ eventId: id, userId: nbUser.id });
+    const [event] = await tx
+      .update(eventsTable)
+      .set({ rsvpCount: sql`${eventsTable.rsvpCount} + 1` })
+      .where(eq(eventsTable.id, id))
+      .returning();
+    return { rsvped: true, rsvpCount: event.rsvpCount };
   });
 
-  if (existing) {
-    await db.delete(eventRsvpsTable).where(eq(eventRsvpsTable.id, existing.id));
-    const [event] = await db.update(eventsTable).set({ rsvpCount: Math.max(0, (await db.query.eventsTable.findFirst({ where: eq(eventsTable.id, id) }))!.rsvpCount - 1) }).where(eq(eventsTable.id, id)).returning();
-    res.json({ rsvped: false, rsvpCount: event.rsvpCount });
-  } else {
-    await db.insert(eventRsvpsTable).values({ eventId: id, userId: nbUser.id });
-    const [event] = await db.update(eventsTable).set({ rsvpCount: ((await db.query.eventsTable.findFirst({ where: eq(eventsTable.id, id) }))!.rsvpCount + 1) }).where(eq(eventsTable.id, id)).returning();
-    res.json({ rsvped: true, rsvpCount: event.rsvpCount });
-  }
+  res.json(result);
 });
 
 export default router;

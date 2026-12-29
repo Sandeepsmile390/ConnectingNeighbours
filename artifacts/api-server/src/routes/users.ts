@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { db, neighborhoodUsersTable, eq } from "@workspace/db";
 import { UpdateUserBody } from "@workspace/api-zod";
+import { parsePositiveInt, sendBadId } from "../lib/http.js";
 
 const router = Router();
 
@@ -75,7 +76,8 @@ router.get("/users/:id", async (req, res) => {
   const currentUser = await getOrCreateNeighborhoodUser(req);
   if (!currentUser) { res.status(401).json({ error: "Unauthorized" }); return; }
 
-  const id = Number(req.params.id);
+  const id = parsePositiveInt(req.params.id);
+  if (!id) { sendBadId(res, "user ID"); return; }
   const user = await db.query.neighborhoodUsersTable.findFirst({
     where: eq(neighborhoodUsersTable.id, id),
   });
@@ -113,7 +115,8 @@ router.put("/users/:id", async (req, res) => {
   const currentUser = await getOrCreateNeighborhoodUser(req);
   if (!currentUser) { res.status(401).json({ error: "Unauthorized" }); return; }
 
-  const id = Number(req.params.id);
+  const id = parsePositiveInt(req.params.id);
+  if (!id) { sendBadId(res, "user ID"); return; }
   if (currentUser.id !== id) {
     res.status(403).json({ error: "Forbidden: You can only update your own profile" });
     return;

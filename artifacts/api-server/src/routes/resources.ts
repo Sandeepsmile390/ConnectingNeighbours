@@ -1,7 +1,16 @@
 import { Router, type IRouter } from "express";
+import { z } from "zod";
 import { db, resourcesTable, neighborhoodUsersTable, eq, desc } from "@workspace/db";
 import { CreateResourceBody, ListResourcesQueryParams } from "@workspace/api-zod";
 import { getOrCreateNeighborhoodUser } from "./users.js";
+import { parsePositiveInt, sendBadId } from "../lib/http.js";
+
+const UpdateResourceBody = z.object({
+  title: z.string().min(1).max(255).optional(),
+  description: z.string().min(1).optional(),
+  type: z.enum(["ride", "item", "service", "childcare"]).optional(),
+  isAvailable: z.boolean().optional(),
+});
 
 const router = Router();
 
@@ -56,6 +65,10 @@ router.post("/resources", async (req, res) => {
   if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
 
   const body = CreateResourceBody.parse(req.body);
+  if (!nbUser.colonyId) {
+    res.status(403).json({ error: "Please join a colony before sharing a resource" });
+    return;
+  }
   const [resource] = await db.insert(resourcesTable).values({
     offererId: nbUser.id,
     ...body,
@@ -64,12 +77,33 @@ router.post("/resources", async (req, res) => {
   res.status(201).json(formatResource(resource, nbUser));
 });
 
+router.patch("/resources/:id", async (req, res) => {
+  if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
+  const nbUser = await getOrCreateNeighborhoodUser(req);
+  if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
+
+  const id = parsePositiveInt(req.params.id);
+  if (!id) { sendBadId(res, "resource ID"); return; }
+
+  const body = UpdateResourceBody.parse(req.body);
+  const resource = await db.query.resourcesTable.findFirst({ where: eq(resourcesTable.id, id), with: { offerer: true } });
+  if (!resource) { res.status(404).json({ error: "Resource not found" }); return; }
+  if (resource.offererId !== nbUser.id) {
+    res.status(403).json({ error: "Forbidden: Only the offerer can update this resource" });
+    return;
+  }
+
+  const [updated] = await db.update(resourcesTable).set(body).where(eq(resourcesTable.id, id)).returning();
+  res.json(formatResource(updated, (resource as any).offerer));
+});
+
 router.delete("/resources/:id", async (req, res) => {
   if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
   const nbUser = await getOrCreateNeighborhoodUser(req);
   if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
 
-  const id = Number(req.params.id);
+  const id = parsePositiveInt(req.params.id);
+  if (!id) { sendBadId(res, "resource ID"); return; }
   const resource = await db.query.resourcesTable.findFirst({ where: eq(resourcesTable.id, id), with: { offerer: true } });
   if (!resource) { res.status(404).json({ error: "Resource not found" }); return; }
 

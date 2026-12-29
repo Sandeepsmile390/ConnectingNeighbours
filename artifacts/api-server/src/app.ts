@@ -1,11 +1,12 @@
 import path from "path";
-import express, { type Express } from "express";
+import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
 import helmet from "helmet";
 import compression from "compression";
 import rateLimit from "express-rate-limit";
+import { ZodError } from "zod";
 import router from "./routes/index.js";
 import { logger } from "./lib/logger.js";
 import { authMiddleware } from "./middlewares/authMiddleware.js";
@@ -61,13 +62,43 @@ app.use(
     },
   }),
 );
-app.use(cors({ credentials: true, origin: true }));
+app.use(
+  cors({
+    credentials: true,
+    origin: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "Accept"],
+  }),
+);
 app.use(cookieParser());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: "2mb" }));
+app.use(express.urlencoded({ extended: true, limit: "2mb" }));
 app.use(authMiddleware);
 
 app.use("/api", router);
+
+// Centralized API error handling (Zod validation -> 400, malformed JSON -> 400, unexpected -> 500)
+app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
+  if (err instanceof ZodError) {
+    res.status(400).json({
+      error: "Validation error",
+      details: err.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+    });
+    return;
+  }
+  if (err?.type === "entity.parse.failed" || err instanceof SyntaxError) {
+    res.status(400).json({ error: "Invalid JSON request body" });
+    return;
+  }
+  const status = typeof err?.status === "number" ? err.status : 500;
+  req.log?.error({ err }, "Unhandled API error");
+  if (res.headersSent) return;
+  res.status(status).json({
+    error: status >= 500 && process.env.NODE_ENV === "production"
+      ? "Internal server error"
+      : err?.message || "Internal server error",
+  });
+});
 
 // Serve static frontend assets in production (for unified deployments on Render/Railway/VPS)
 if (process.env.NODE_ENV === "production") {

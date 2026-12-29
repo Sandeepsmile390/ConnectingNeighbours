@@ -13,6 +13,7 @@ import {
   ISSUER_URL,
   type SessionData,
 } from "../lib/auth.js";
+import { safeEqual } from "../lib/http.js";
 
 const GetCurrentAuthUserResponse = z.object({
   user: z.object({
@@ -87,9 +88,31 @@ function getSafeReturnTo(value: unknown): string {
 function isValidMobileRedirect(url: string): boolean {
   return (
     url.startsWith("neighbors-mobile://") ||
+    url.startsWith("connectingneighbors://") ||
     url.startsWith("exp+neighbors-mobile://") ||
     url.startsWith("exp://")
   );
+}
+
+function isValidWebRedirect(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    const origin = parsed.origin;
+    const allowlist = (process.env.ALLOWED_WEB_REDIRECT_ORIGINS || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (allowlist.includes(origin)) return true;
+    if (
+      process.env.NODE_ENV !== "production" &&
+      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 async function upsertUser(claims: Record<string, unknown>) {
@@ -156,6 +179,12 @@ router.get("/login", async (req: any, res: any) => {
   const mobileRedirect = typeof req.query.mobile_redirect === "string" ? req.query.mobile_redirect : null;
   if (mobileRedirect && isValidMobileRedirect(mobileRedirect)) {
     setOidcCookie(res, "mobile_redirect", mobileRedirect);
+  }
+
+  // Support allowlisted Flutter Web redirect (token delivered via URL fragment)
+  const webRedirect = typeof req.query.web_redirect === "string" ? req.query.web_redirect : null;
+  if (webRedirect && isValidWebRedirect(webRedirect)) {
+    setOidcCookie(res, "web_redirect", webRedirect);
   }
 
   res.redirect(redirectTo.href);
@@ -234,19 +263,38 @@ router.get("/callback", async (req: any, res: any) => {
     return;
   }
 
+  // Allowlisted Flutter Web redirect: pass session token in URL fragment so it stays client-side
+  const webRedirect = req.cookies?.web_redirect;
+  if (webRedirect && isValidWebRedirect(webRedirect)) {
+    res.clearCookie("web_redirect", { path: "/" });
+    const redirectUrl = new URL(webRedirect);
+    redirectUrl.hash = `token=${encodeURIComponent(sid)}`;
+    setSessionCookie(res, sid);
+    res.redirect(redirectUrl.toString());
+    return;
+  }
+
   setSessionCookie(res, sid);
   res.redirect(returnTo);
 });
 
 router.get("/auth/dev-login", async (req: any, res: any) => {
+  if (process.env.NODE_ENV === "production" || process.env.ENABLE_DEV_LOGIN !== "true") {
+    res.status(404).json({ error: "Not found" });
+    return;
+  }
+
   const role = req.query.role || "resident";
-  const password = req.query.password;
+  const password = typeof req.query.password === "string" ? req.query.password : "";
   const mobileRedirect = req.query.mobile_redirect;
 
   const isDevAdmin = role === "admin";
-  if (isDevAdmin && password !== "Admin@1234") {
-    res.status(401).json({ error: "Invalid admin password" });
-    return;
+  if (isDevAdmin) {
+    const adminSecret = process.env.ADMIN_BOOTSTRAP_SECRET;
+    if (!adminSecret || !safeEqual(password, adminSecret)) {
+      res.status(401).json({ error: "Invalid admin credentials" });
+      return;
+    }
   }
   const replitId = isDevAdmin ? "dev-admin-id" : "dev-resident-id";
   const email = isDevAdmin ? "admin@dev.local" : "resident@dev.local";
@@ -419,20 +467,29 @@ router.post("/auth/promote-admin", async (req: any, res: any) => {
       return;
     }
 
-    const { password } = req.body;
-    if (password === "Admin@1234") {
-      const [updated] = await db.update(neighborhoodUsersTable)
-        .set({
-          isColonyAdmin: true,
-          isVerified: true,
-          isColonyApproved: true,
-        })
-        .where(eq(neighborhoodUsersTable.id, nbUser.id))
-        .returning();
-      res.json({ success: true, user: updated });
-    } else {
-      res.status(400).json({ error: "Invalid password" });
+    const adminSecret = process.env.ADMIN_BOOTSTRAP_SECRET;
+    if (!adminSecret) {
+      res.status(403).json({
+        error: "Admin promotion via secret is disabled. Configure ADMIN_BOOTSTRAP_SECRET on the server or create a colony.",
+      });
+      return;
     }
+
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+    if (!safeEqual(password, adminSecret)) {
+      res.status(403).json({ error: "Invalid administrator verification secret" });
+      return;
+    }
+
+    const [updated] = await db.update(neighborhoodUsersTable)
+      .set({
+        isColonyAdmin: true,
+        isVerified: true,
+        isColonyApproved: true,
+      })
+      .where(eq(neighborhoodUsersTable.id, nbUser.id))
+      .returning();
+    res.json({ success: true, user: updated });
   } catch (err: any) {
     req.log.error({ err }, "Failed to promote user to admin");
     res.status(500).json({ error: "Failed to promote user to admin" });

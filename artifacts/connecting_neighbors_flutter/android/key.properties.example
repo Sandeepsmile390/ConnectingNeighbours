@@ -1,0 +1,10 @@
+# Copy this file to android/key.properties (NEVER commit key.properties or .jks/.keystore files).
+# To preserve upgrades for existing EAS-signed installs (com.connectingneighbors.mobile),
+# export your keystore via:
+#   cd artifacts/neighbors-mobile && eas credentials --platform android
+#
+# storePassword=YOUR_STORE_PASSWORD
+# keyPassword=YOUR_KEY_PASSWORD
+# keyAlias=YOUR_KEY_ALIAS
+# storeFile=/absolute/path/to/your-release.keystore
+

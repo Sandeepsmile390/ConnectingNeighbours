@@ -1,7 +1,8 @@
 import { Router, type IRouter } from "express";
-import { db, postsTable, neighborhoodUsersTable, postLikesTable, eq, desc, and } from "@workspace/db";
+import { db, postsTable, neighborhoodUsersTable, postLikesTable, eq, desc, and, sql } from "@workspace/db";
 import { CreatePostBody, ListPostsQueryParams } from "@workspace/api-zod";
 import { getOrCreateNeighborhoodUser } from "./users.js";
+import { parsePositiveInt, sendBadId, serializeUser } from "../lib/http.js";
 
 const router = Router();
 
@@ -72,6 +73,10 @@ router.post("/posts", async (req, res) => {
   if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
 
   const body = CreatePostBody.parse(req.body);
+  if (!nbUser.colonyId) {
+    res.status(403).json({ error: "Please join a colony before creating a post" });
+    return;
+  }
   const [post] = await db.insert(postsTable).values({
     authorId: nbUser.id,
     ...body,
@@ -84,7 +89,8 @@ router.get("/posts/:id", async (req, res) => {
   const nbUser = await getOrCreateNeighborhoodUser(req);
   if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
   const myId = nbUser.id;
-  const id = Number(req.params.id);
+  const id = parsePositiveInt(req.params.id);
+  if (!id) { sendBadId(res, "post ID"); return; }
 
   const post = await db.query.postsTable.findFirst({
     where: eq(postsTable.id, id),
@@ -105,12 +111,39 @@ router.get("/posts/:id", async (req, res) => {
   res.json(formatPost(post, (post as any).author, liked));
 });
 
+router.put("/posts/:id", async (req, res) => {
+  if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
+  const nbUser = await getOrCreateNeighborhoodUser(req);
+  if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
+
+  const id = parsePositiveInt(req.params.id);
+  if (!id) { sendBadId(res, "post ID"); return; }
+
+  const body = CreatePostBody.partial().parse(req.body);
+  const post = await db.query.postsTable.findFirst({
+    where: eq(postsTable.id, id),
+    with: { author: true },
+  });
+  if (!post) { res.status(404).json({ error: "Post not found" }); return; }
+  if (post.authorId !== nbUser.id) {
+    res.status(403).json({ error: "Forbidden: Only the author can edit this post" });
+    return;
+  }
+
+  const [updated] = await db.update(postsTable).set(body).where(eq(postsTable.id, id)).returning();
+  const liked = !!(await db.query.postLikesTable.findFirst({
+    where: and(eq(postLikesTable.postId, id), eq(postLikesTable.userId, nbUser.id)),
+  }));
+  res.json(formatPost(updated, serializeUser((post as any).author), liked));
+});
+
 router.delete("/posts/:id", async (req, res) => {
   if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
   const nbUser = await getOrCreateNeighborhoodUser(req);
   if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
 
-  const id = Number(req.params.id);
+  const id = parsePositiveInt(req.params.id);
+  if (!id) { sendBadId(res, "post ID"); return; }
   const post = await db.query.postsTable.findFirst({
     where: eq(postsTable.id, id),
     with: { author: true },
@@ -135,20 +168,43 @@ router.post("/posts/:id/like", async (req, res) => {
   const nbUser = await getOrCreateNeighborhoodUser(req);
   if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
 
-  const id = Number(req.params.id);
-  const existing = await db.query.postLikesTable.findFirst({
-    where: and(eq(postLikesTable.postId, id), eq(postLikesTable.userId, nbUser.id)),
+  const id = parsePositiveInt(req.params.id);
+  if (!id) { sendBadId(res, "post ID"); return; }
+
+  const postWithAuthor = await db.query.postsTable.findFirst({
+    where: eq(postsTable.id, id),
+    with: { author: true },
+  });
+  if (!postWithAuthor) { res.status(404).json({ error: "Post not found" }); return; }
+  if ((postWithAuthor as any).author.colonyId !== nbUser.colonyId) {
+    res.status(403).json({ error: "Forbidden: Post belongs to another colony" });
+    return;
+  }
+
+  const result = await db.transaction(async (tx) => {
+    const existing = await tx.query.postLikesTable.findFirst({
+      where: and(eq(postLikesTable.postId, id), eq(postLikesTable.userId, nbUser.id)),
+    });
+
+    if (existing) {
+      await tx.delete(postLikesTable).where(eq(postLikesTable.id, existing.id));
+      const [post] = await tx
+        .update(postsTable)
+        .set({ likesCount: sql`GREATEST(0, ${postsTable.likesCount} - 1)` })
+        .where(eq(postsTable.id, id))
+        .returning();
+      return { liked: false, likesCount: post.likesCount };
+    }
+    await tx.insert(postLikesTable).values({ postId: id, userId: nbUser.id });
+    const [post] = await tx
+      .update(postsTable)
+      .set({ likesCount: sql`${postsTable.likesCount} + 1` })
+      .where(eq(postsTable.id, id))
+      .returning();
+    return { liked: true, likesCount: post.likesCount };
   });
 
-  if (existing) {
-    await db.delete(postLikesTable).where(eq(postLikesTable.id, existing.id));
-    const [post] = await db.update(postsTable).set({ likesCount: Math.max(0, (await db.query.postsTable.findFirst({ where: eq(postsTable.id, id) }))!.likesCount - 1) }).where(eq(postsTable.id, id)).returning();
-    res.json({ liked: false, likesCount: post.likesCount });
-  } else {
-    await db.insert(postLikesTable).values({ postId: id, userId: nbUser.id });
-    const [post] = await db.update(postsTable).set({ likesCount: ((await db.query.postsTable.findFirst({ where: eq(postsTable.id, id) }))!.likesCount + 1) }).where(eq(postsTable.id, id)).returning();
-    res.json({ liked: true, likesCount: post.likesCount });
-  }
+  res.json(result);
 });
 
 export default router;

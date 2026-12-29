@@ -55,14 +55,29 @@ function ColonyOnboarding() {
     }
   }, []);
 
-  const handleVerifyOnboardingAdmin = () => {
-    if (adminPassword === "Admin@1234") {
-      setShowAdminPasswordPrompt(false);
-      setAdminPassword("");
-      setAdminError("");
-      setActiveTab("admin");
-    } else {
-      setAdminError("Incorrect password.");
+  const handleVerifyOnboardingAdmin = async () => {
+    if (!adminPassword.trim()) {
+      setAdminError("Please enter the administrator verification code.");
+      return;
+    }
+    try {
+      const res = await fetch("/api/auth/promote-admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: adminPassword.trim() }),
+      });
+      if (res.ok) {
+        setShowAdminPasswordPrompt(false);
+        setAdminPassword("");
+        setAdminError("");
+        queryClient.invalidateQueries({ queryKey: getGetMeQueryKey() });
+        setActiveTab("admin");
+      } else {
+        const data = await res.json().catch(() => null);
+        setAdminError(data?.error || "Verification failed.");
+      }
+    } catch {
+      setAdminError("Network error. Please try again.");
     }
   };
   const [searchTerm, setSearchTerm] = useState("");
@@ -418,13 +433,16 @@ export default function App() {
 
   useEffect(() => {
     if (isAuthenticated && user && !user.isColonyAdmin) {
-      const role = localStorage.getItem("intended_role");
-      if (role === "admin") {
+      const role = sessionStorage.getItem("intended_role") || localStorage.getItem("intended_role");
+      const secret = sessionStorage.getItem("pending_admin_secret");
+      if (role === "admin" && secret) {
+        sessionStorage.removeItem("intended_role");
+        sessionStorage.removeItem("pending_admin_secret");
         localStorage.removeItem("intended_role");
         fetch("/api/auth/promote-admin", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ password: "Admin@1234" }),
+          body: JSON.stringify({ password: secret }),
         })
           .then((res) => {
             if (res.ok) {

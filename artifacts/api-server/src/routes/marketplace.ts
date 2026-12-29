@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { db, listingsTable, neighborhoodUsersTable, eq, desc } from "@workspace/db";
 import { CreateListingBody, ListListingsQueryParams, UpdateListingBody } from "@workspace/api-zod";
 import { getOrCreateNeighborhoodUser } from "./users.js";
+import { parsePositiveInt, sendBadId } from "../lib/http.js";
 
 const router = Router();
 
@@ -62,10 +63,18 @@ router.post("/marketplace", async (req, res) => {
   if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
 
   const body = CreateListingBody.parse(req.body);
+  if (!nbUser.colonyId) {
+    res.status(403).json({ error: "Please join a colony before creating a listing" });
+    return;
+  }
+  if (body.price != null && (!Number.isFinite(body.price) || body.price < 0)) {
+    res.status(400).json({ error: "Price must be a valid non-negative number" });
+    return;
+  }
   const [listing] = await db.insert(listingsTable).values({
     sellerId: nbUser.id,
     ...body,
-    price: body.price?.toString(),
+    price: body.type === "free" ? null : body.price?.toString() ?? null,
   }).returning();
 
   res.status(201).json(formatListing(listing, nbUser));
@@ -75,7 +84,8 @@ router.get("/marketplace/:id", async (req, res) => {
   const nbUser = await getOrCreateNeighborhoodUser(req);
   if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
 
-  const id = Number(req.params.id);
+  const id = parsePositiveInt(req.params.id);
+  if (!id) { sendBadId(res, "listing ID"); return; }
   const listing = await db.query.listingsTable.findFirst({
     where: eq(listingsTable.id, id),
     with: { seller: true },
@@ -95,8 +105,13 @@ router.put("/marketplace/:id", async (req, res) => {
   const nbUser = await getOrCreateNeighborhoodUser(req);
   if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
 
-  const id = Number(req.params.id);
+  const id = parsePositiveInt(req.params.id);
+  if (!id) { sendBadId(res, "listing ID"); return; }
   const body = UpdateListingBody.parse(req.body);
+  if (body.price !== undefined && (!Number.isFinite(body.price) || body.price < 0)) {
+    res.status(400).json({ error: "Price must be a valid non-negative number" });
+    return;
+  }
 
   const updateData: any = { ...body };
   if (body.price !== undefined) updateData.price = body.price.toString();
@@ -118,7 +133,8 @@ router.delete("/marketplace/:id", async (req, res) => {
   const nbUser = await getOrCreateNeighborhoodUser(req);
   if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
 
-  const id = Number(req.params.id);
+  const id = parsePositiveInt(req.params.id);
+  if (!id) { sendBadId(res, "listing ID"); return; }
   const listing = await db.query.listingsTable.findFirst({ where: eq(listingsTable.id, id), with: { seller: true } });
   if (!listing) { res.status(404).json({ error: "Listing not found" }); return; }
 

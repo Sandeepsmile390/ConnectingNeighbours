@@ -2,6 +2,7 @@ import { Router } from "express";
 import { db, coloniesTable, neighborhoodUsersTable, eq, and } from "@workspace/db";
 import { CreateColonyBody, JoinColonyBody, VerifyColonyMemberBody, UpdateColonyBody } from "@workspace/api-zod";
 import { getOrCreateNeighborhoodUser } from "./users.js";
+import { parsePositiveInt, sendBadId } from "../lib/http.js";
 
 const router = Router();
 
@@ -46,6 +47,10 @@ router.post("/colonies", async (req, res) => {
 
     res.status(201).json(colony);
   } catch (err: any) {
+    if (err?.code === "23505" || err?.cause?.code === "23505") {
+      res.status(409).json({ error: "A colony with this name already exists" });
+      return;
+    }
     req.log.error({ err }, "Failed to create colony");
     res.status(500).json({ error: "Failed to create colony" });
   }
@@ -82,14 +87,14 @@ router.post("/colonies/join", async (req, res) => {
       return;
     }
 
-    // Update user: put on pending status for new colony (unless they are already an admin)
-    const isUserAdmin = nbUser.isColonyAdmin === true;
+    // Only preserve admin status when re-joining a colony the user originally created
+    const isCreator = colony.createdById === nbUser.id;
     const [updatedUser] = await db.update(neighborhoodUsersTable)
       .set({
         colonyId: body.colonyId,
-        isColonyAdmin: isUserAdmin,
-        isColonyApproved: true, // Always approved to join colony immediately
-        isVerified: isUserAdmin ? true : false,       // Requires verification from admin if resident
+        isColonyAdmin: isCreator,
+        isColonyApproved: true,
+        isVerified: isCreator,
       })
       .where(eq(neighborhoodUsersTable.id, nbUser.id))
       .returning();
@@ -174,7 +179,8 @@ router.put("/colonies/:id", async (req, res) => {
   const nbUser = await getOrCreateNeighborhoodUser(req);
   if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
 
-  const colonyId = Number(req.params.id);
+  const colonyId = parsePositiveInt(req.params.id);
+  if (!colonyId) { sendBadId(res, "colony ID"); return; }
   if (!nbUser.isColonyAdmin || nbUser.colonyId !== colonyId) {
     res.status(403).json({ error: "Forbidden: Only the colony admin can edit colony details" });
     return;

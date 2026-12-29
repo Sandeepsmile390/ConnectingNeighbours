@@ -1,7 +1,8 @@
 import { Router } from "express";
-import { db, commentsTable, postsTable, eq, desc } from "@workspace/db";
+import { db, commentsTable, postsTable, eq, desc, sql } from "@workspace/db";
 import { CreateCommentBody } from "@workspace/api-zod";
 import { getOrCreateNeighborhoodUser } from "./users.js";
+import { parsePositiveInt, sendBadId } from "../lib/http.js";
 
 const router = Router();
 
@@ -29,8 +30,21 @@ function formatComment(comment: any, author: any) {
 
 // GET /posts/:postId/comments
 router.get("/posts/:postId/comments", async (req, res) => {
-  const postId = Number(req.params.postId);
-  
+  const nbUser = await getOrCreateNeighborhoodUser(req);
+  if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
+  const postId = parsePositiveInt(req.params.postId);
+  if (!postId) { sendBadId(res, "post ID"); return; }
+
+  const post = await db.query.postsTable.findFirst({
+    where: eq(postsTable.id, postId),
+    with: { author: true },
+  });
+  if (!post) { res.status(404).json({ error: "Post not found" }); return; }
+  if ((post as any).author.colonyId !== nbUser.colonyId) {
+    res.status(403).json({ error: "Forbidden: Post belongs to another colony" });
+    return;
+  }
+
   const comments = await db.query.commentsTable.findMany({
     where: eq(commentsTable.postId, postId),
     orderBy: [desc(commentsTable.createdAt)],
@@ -47,25 +61,31 @@ router.post("/posts/:postId/comments", async (req, res) => {
   const nbUser = await getOrCreateNeighborhoodUser(req);
   if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
 
-  const postId = Number(req.params.postId);
+  const postId = parsePositiveInt(req.params.postId);
+  if (!postId) { sendBadId(res, "post ID"); return; }
   const body = CreateCommentBody.parse(req.body);
 
   const post = await db.query.postsTable.findFirst({
     where: eq(postsTable.id, postId),
+    with: { author: true },
   });
   if (!post) { res.status(404).json({ error: "Post not found" }); return; }
+  if ((post as any).author.colonyId !== nbUser.colonyId) {
+    res.status(403).json({ error: "Forbidden: Post belongs to another colony" });
+    return;
+  }
 
-  // Insert comment
-  const [comment] = await db.insert(commentsTable).values({
-    postId,
-    authorId: nbUser.id,
-    content: body.content,
-  }).returning();
-
-  // Increment comments count on post
-  await db.update(postsTable)
-    .set({ commentsCount: post.commentsCount + 1 })
-    .where(eq(postsTable.id, postId));
+  const comment = await db.transaction(async (tx) => {
+    const [inserted] = await tx.insert(commentsTable).values({
+      postId,
+      authorId: nbUser.id,
+      content: body.content,
+    }).returning();
+    await tx.update(postsTable)
+      .set({ commentsCount: sql`${postsTable.commentsCount} + 1` })
+      .where(eq(postsTable.id, postId));
+    return inserted;
+  });
 
   res.status(201).json(formatComment(comment, nbUser));
 });
@@ -76,7 +96,8 @@ router.delete("/comments/:id", async (req, res) => {
   const nbUser = await getOrCreateNeighborhoodUser(req);
   if (!nbUser) { res.status(401).json({ error: "Unauthorized" }); return; }
 
-  const id = Number(req.params.id);
+  const id = parsePositiveInt(req.params.id);
+  if (!id) { sendBadId(res, "comment ID"); return; }
   const comment = await db.query.commentsTable.findFirst({
     where: eq(commentsTable.id, id),
   });
@@ -88,17 +109,12 @@ router.delete("/comments/:id", async (req, res) => {
     return;
   }
 
-  await db.delete(commentsTable).where(eq(commentsTable.id, id));
-
-  // Decrement comments count on post
-  const post = await db.query.postsTable.findFirst({
-    where: eq(postsTable.id, comment.postId),
+  await db.transaction(async (tx) => {
+    await tx.delete(commentsTable).where(eq(commentsTable.id, id));
+    await tx.update(postsTable)
+      .set({ commentsCount: sql`GREATEST(0, ${postsTable.commentsCount} - 1)` })
+      .where(eq(postsTable.id, comment.postId));
   });
-  if (post) {
-    await db.update(postsTable)
-      .set({ commentsCount: Math.max(0, post.commentsCount - 1) })
-      .where(eq(postsTable.id, post.id));
-  }
 
   res.status(204).send();
 });
