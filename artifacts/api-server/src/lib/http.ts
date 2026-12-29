@@ -1,5 +1,4 @@
 import crypto from "crypto";
-import type { Response } from "express";
 
 export function parsePositiveInt(raw: unknown): number | null {
   if (typeof raw !== "string" && typeof raw !== "number") return null;
@@ -15,7 +14,7 @@ export function safeEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-export function sendBadId(res: Response, label = "ID"): void {
+export function sendBadId(res: any, label = "ID"): void {
   res.status(400).json({ error: `Invalid ${label}` });
 }
 
