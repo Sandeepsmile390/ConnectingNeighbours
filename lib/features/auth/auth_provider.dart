@@ -130,7 +130,7 @@ class AuthNotifier extends Notifier<AuthState> {
     final base = AppConfig.normalizedApiBaseUrl;
 
     if (kIsWeb) {
-      final returnUrl = '${Uri.base.origin}/#/auth-callback';
+      final returnUrl = '${Uri.base.origin}/';
       final loginUri = Uri.parse(
         '$base${ApiEndpoints.login}?web_redirect=${Uri.encodeComponent(returnUrl)}',
       );

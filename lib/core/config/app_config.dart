@@ -41,7 +41,7 @@ class AppConfig {
 
   /// Fallback APK page only used when the API is unreachable on login screen.
   static const String fallbackApkUrl =
-      'https://connecting-neighbours-apiserver.vercel.app/api/app-version';
+      'https://raw.githubusercontent.com/Sandeepsmile390/ConnectingNeighbours/main/ConnectingNeighbors-v2.0.0.apk';
 
   static bool get isWeb => kIsWeb;
 }
