@@ -1,35 +1,31 @@
 {
   "version": 2,
-  "builds": [
+  "outputDirectory": "build/web",
+  "rewrites": [
     {
-      "src": "artifacts/api-server/src/app.ts",
-      "use": "@vercel/node",
-      "config": {
-        "includeFiles": [
-          "lib/**",
-          "node_modules/**"
-        ]
-      }
-    },
-    {
-      "src": "artifacts/connecting-neighbors/package.json",
-      "use": "@vercel/static-build",
-      "config": {
-        "distDir": "dist/public"
-      }
+      "source": "/(.*)",
+      "destination": "/index.html"
     }
   ],
-  "routes": [
+  "headers": [
     {
-      "src": "/api/(.*)",
-      "dest": "artifacts/api-server/src/app.ts"
+      "source": "/assets/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
     },
     {
-      "handle": "filesystem"
-    },
-    {
-      "src": "/(.*)",
-      "dest": "artifacts/connecting-neighbors/$1"
+      "source": "/index.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
     }
   ]
 }
+
