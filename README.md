@@ -6,16 +6,22 @@ A calm, verified hyperlocal community platform for residential societies and col
 
 ---
 
-## Android APK (v2.1.0)
+## Android APK (v2.1.1)
 
-- **Download:** [ConnectingNeighbors-v2.1.0.apk](https://raw.githubusercontent.com/Sandeepsmile390/Apk/main/ConnectingNeighbors-v2.1.0.apk)
+- **Download:** [ConnectingNeighbors-v2.1.1.apk](https://raw.githubusercontent.com/Sandeepsmile390/Apk/main/ConnectingNeighbors-v2.1.1.apk)
 - **APK Repository:** `https://github.com/Sandeepsmile390/Apk`
 - **Application ID:** `com.connectingneighbors.mobile`
-- **Version:** `2.1.0` (`versionCode: 210`)
-- **Size:** `57.77 MB` (`60580208` bytes)
-- **SHA-256:** `C488341ED545EF1C3378F64A057D5CD69D12A321FE587EADD851F65009D297F4`
+- **Version:** `2.1.1` (`versionCode: 211`)
+- **Size:** `57.77 MB` (`60580228` bytes)
+- **SHA-256:** `3981EB839C2D116A10256F8FA4A848FD7054E666B93CEFE03367312479C73973`
 
 > **Signing note:** This APK uses a local debug key fallback because no `android/key.properties` keystore is stored in the workspace. To upgrade existing EAS-signed `1.0.x` installs in place without uninstalling, copy `android/key.properties.example` to `android/key.properties` (git-ignored) with your exported release keystore and rebuild.
+
+### What's New in v2.1.1
+- Fixed floating pill bottom navigation bar glitches (removed BackdropFilter artifact & unclipped ripple bleed; replaced with a smooth GPU-composited sliding emerald-teal capsule indicator).
+- Removed Android zoom-in/zoom-out route transition animations so opening pages and pressing Back are calm and instant (`NoTransitionPage` + `_NoZoomPageTransitionsBuilder`).
+- Harmonized light (`#006C66`) & dark (`#4FD1B8`) color tokens with the interlocked-home logo, unified `ChoiceChip`/`FilterChip`/`SegmentedButton` styles, and switched splash factory to `InkRipple`.
+- Removed redundant mobile FABs on Marketplace, Feed, and Events that peeked behind the floating pill bar; aligned Marketplace sort button (`48×48`) and More screen tile/badge spacing.
 
 ### What's New in v2.1.0
 - New interlocked-home app logo, Android adaptive launcher icon, splash screen, and Web PWA icons.

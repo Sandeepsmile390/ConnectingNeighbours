@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -624,8 +623,9 @@ class _AdaptiveShellState extends ConsumerState<AdaptiveShell>
       };
 }
 
-/// Floating frosted pill-shaped bottom navigation bar with smooth spring-like
-/// expanding active tab indicator.
+/// Floating pill-shaped bottom navigation bar with a single sliding capsule
+/// indicator — no BackdropFilter artifacts, no InkWell ripple bleed, no flex
+/// jitter, and crisp contrast aligned with the app logo palette.
 class _FloatingPillNavBar extends StatelessWidget {
   const _FloatingPillNavBar({
     required this.items,
@@ -644,126 +644,137 @@ class _FloatingPillNavBar extends StatelessWidget {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final duration = reduceMotion
         ? Duration.zero
-        : const Duration(milliseconds: 260);
+        : const Duration(milliseconds: 240);
 
     return RepaintBoundary(
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
           child: Container(
             height: 64,
             decoration: BoxDecoration(
+              color: c.navBar,
               borderRadius: BorderRadius.circular(32),
+              border: Border.all(
+                color: isDark
+                    ? c.borderStrong.withValues(alpha: 0.7)
+                    : c.border,
+                width: 1,
+              ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.10),
-                  blurRadius: 24,
+                  color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.09),
+                  blurRadius: 22,
                   offset: const Offset(0, 8),
+                ),
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.04),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
                 ),
               ],
             ),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(32),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: (isDark ? c.surfaceElevated : Colors.white)
-                        .withValues(alpha: isDark ? 0.86 : 0.90),
-                    borderRadius: BorderRadius.circular(32),
-                    border: Border.all(
-                      color: c.border.withValues(alpha: isDark ? 0.8 : 0.9),
-                      width: 1,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: List.generate(items.length, (i) {
-                      final item = items[i];
-                      final selected = i == selectedIndex;
-
-                      return Expanded(
-                        flex: selected ? 16 : 10,
-                        child: Semantics(
-                          button: true,
-                          selected: selected,
-                          label: item.label,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(26),
-                            onTap: () => onSelect(i),
-                            child: AnimatedContainer(
-                              duration: duration,
-                              curve: Curves.easeOutCubic,
-                              height: 50,
-                              padding: EdgeInsets.symmetric(
-                                horizontal: selected ? 10 : 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: selected
-                                    ? c.primarySoft
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(26),
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  AnimatedScale(
-                                    scale: selected ? 1.06 : 0.96,
-                                    duration: duration,
-                                    curve: Curves.easeOutBack,
-                                    child: Badge(
-                                      isLabelVisible: item.badgeCount > 0,
-                                      label: Text(
-                                        item.badgeCount > 99
-                                            ? '99+'
-                                            : '${item.badgeCount}',
-                                        style: const TextStyle(fontSize: 9.5),
-                                      ),
-                                      backgroundColor: c.danger,
-                                      child: Icon(
-                                        selected
-                                            ? item.selectedIcon
-                                            : item.icon,
-                                        size: 21,
-                                        color: selected
-                                            ? c.primary
-                                            : c.mutedText,
-                                      ),
-                                    ),
-                                  ),
-                                  AnimatedSize(
-                                    duration: duration,
-                                    curve: Curves.easeOutCubic,
-                                    child: selected
-                                        ? Flexible(
-                                            child: Padding(
-                                              padding: const EdgeInsets.only(
-                                                  left: 6),
-                                              child: Text(
-                                                item.label,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: c.primary,
-                                                  letterSpacing: -0.1,
-                                                ),
-                                              ),
-                                            ),
-                                          )
-                                        : const SizedBox.shrink(),
-                                  ),
-                                ],
+              borderRadius: BorderRadius.circular(31),
+              child: Material(
+                type: MaterialType.transparency,
+                child: Padding(
+                  padding: const EdgeInsets.all(5),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final slotWidth = constraints.maxWidth / items.length;
+                      return Stack(
+                        children: [
+                          // Single smooth sliding pill indicator
+                          AnimatedPositioned(
+                            duration: duration,
+                            curve: Curves.easeOutCubic,
+                            left: selectedIndex * slotWidth,
+                            top: 0,
+                            bottom: 0,
+                            width: slotWidth,
+                            child: IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: c.primary,
+                                  borderRadius: BorderRadius.circular(26),
+                                ),
                               ),
                             ),
                           ),
-                        ),
+                          Row(
+                            children: List.generate(items.length, (i) {
+                              final item = items[i];
+                              final selected = i == selectedIndex;
+                              final fg = selected ? c.onPrimary : c.mutedText;
+
+                              return SizedBox(
+                                width: slotWidth,
+                                height: constraints.maxHeight,
+                                child: Semantics(
+                                  button: true,
+                                  selected: selected,
+                                  label: item.label,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => onSelect(i),
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        AnimatedScale(
+                                          scale: selected ? 1.06 : 1.0,
+                                          duration: duration,
+                                          curve: Curves.easeOutCubic,
+                                          child: Badge(
+                                            isLabelVisible:
+                                                item.badgeCount > 0,
+                                            label: Text(
+                                              item.badgeCount > 99
+                                                  ? '99+'
+                                                  : '${item.badgeCount}',
+                                              style: const TextStyle(
+                                                fontSize: 9.5,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                            backgroundColor: c.danger,
+                                            textColor: Colors.white,
+                                            child: Icon(
+                                              selected
+                                                  ? item.selectedIcon
+                                                  : item.icon,
+                                              size: 21,
+                                              color: fg,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          item.label,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.clip,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            height: 1.1,
+                                            fontWeight: selected
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                            color: fg,
+                                            letterSpacing: -0.1,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }),
+                          ),
+                        ],
                       );
-                    }),
+                    },
                   ),
                 ),
               ),

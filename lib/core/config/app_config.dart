@@ -8,8 +8,8 @@ class AppConfig {
   AppConfig._();
 
   static const String appName = 'Connecting Neighbors';
-  static const String appVersion = '2.1.0';
-  static const int androidVersionCode = 210;
+  static const String appVersion = '2.1.1';
+  static const int androidVersionCode = 211;
 
   static const String defaultApiBaseUrl =
       'https://connecting-neighbours-apiserver.vercel.app';
@@ -41,7 +41,7 @@ class AppConfig {
 
   /// Fallback APK page only used when the API is unreachable on login screen.
   static const String fallbackApkUrl =
-      'https://raw.githubusercontent.com/Sandeepsmile390/Apk/main/ConnectingNeighbors-v2.1.0.apk';
+      'https://raw.githubusercontent.com/Sandeepsmile390/Apk/main/ConnectingNeighbors-v2.1.1.apk';
 
   static bool get isWeb => kIsWeb;
 }

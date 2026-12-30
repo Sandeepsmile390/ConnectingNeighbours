@@ -60,17 +60,26 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(
         path: '/login',
-        builder: (_, __) => const LoginScreen(),
+        pageBuilder: (_, state) => NoTransitionPage(
+          key: state.pageKey,
+          child: const LoginScreen(),
+        ),
       ),
       GoRoute(
         path: '/auth-callback',
-        builder: (_, state) => AuthCallbackScreen(
-          token: state.uri.queryParameters['token'],
+        pageBuilder: (_, state) => NoTransitionPage(
+          key: state.pageKey,
+          child: AuthCallbackScreen(
+            token: state.uri.queryParameters['token'],
+          ),
         ),
       ),
       GoRoute(
         path: '/onboarding',
-        builder: (_, __) => const ColonyOnboardingScreen(),
+        pageBuilder: (_, state) => NoTransitionPage(
+          key: state.pageKey,
+          child: const ColonyOnboardingScreen(),
+        ),
       ),
       ShellRoute(
         builder: (context, state, child) => AdaptiveShell(
@@ -78,48 +87,120 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           child: child,
         ),
         routes: [
-          GoRoute(path: '/', builder: (_, __) => const HomeScreen()),
-          GoRoute(path: '/feed', builder: (_, __) => const FeedScreen()),
+          GoRoute(
+            path: '/',
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const HomeScreen(),
+            ),
+          ),
+          GoRoute(
+            path: '/feed',
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const FeedScreen(),
+            ),
+          ),
           GoRoute(
             path: '/marketplace',
-            builder: (_, __) => const MarketplaceScreen(),
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const MarketplaceScreen(),
+            ),
           ),
-          GoRoute(path: '/events', builder: (_, __) => const EventsScreen()),
-          GoRoute(path: '/more', builder: (_, __) => const MoreScreen()),
-          GoRoute(path: '/alerts', builder: (_, __) => const AlertsScreen()),
+          GoRoute(
+            path: '/events',
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const EventsScreen(),
+            ),
+          ),
+          GoRoute(
+            path: '/more',
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const MoreScreen(),
+            ),
+          ),
+          GoRoute(
+            path: '/alerts',
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const AlertsScreen(),
+            ),
+          ),
           GoRoute(
             path: '/resources',
-            builder: (_, __) => const ResourcesScreen(),
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const ResourcesScreen(),
+            ),
           ),
-          GoRoute(path: '/hostels', builder: (_, __) => const HostelsScreen()),
+          GoRoute(
+            path: '/hostels',
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const HostelsScreen(),
+            ),
+          ),
           GoRoute(
             path: '/colonies',
-            builder: (_, __) => const ColoniesScreen(),
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const ColoniesScreen(),
+            ),
           ),
-          GoRoute(path: '/members', builder: (_, __) => const MembersScreen()),
+          GoRoute(
+            path: '/members',
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const MembersScreen(),
+            ),
+          ),
           GoRoute(
             path: '/chat',
-            builder: (_, state) => ChatScreen(
-              initialNeighborId:
-                  int.tryParse(state.uri.queryParameters['neighborId'] ?? ''),
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ChatScreen(
+                initialNeighborId:
+                    int.tryParse(state.uri.queryParameters['neighborId'] ?? ''),
+              ),
             ),
           ),
           GoRoute(
             path: '/assistant',
-            builder: (_, __) => const AssistantScreen(),
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const AssistantScreen(),
+            ),
           ),
           GoRoute(
             path: '/notifications',
-            builder: (_, __) => const NotificationsScreen(),
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const NotificationsScreen(),
+            ),
           ),
-          GoRoute(path: '/profile', builder: (_, __) => const ProfileScreen()),
+          GoRoute(
+            path: '/profile',
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const ProfileScreen(),
+            ),
+          ),
           GoRoute(
             path: '/guidelines',
-            builder: (_, __) => const GuidelinesScreen(),
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const GuidelinesScreen(),
+            ),
           ),
           GoRoute(
             path: '/feedback',
-            builder: (_, __) => const FeedbackScreen(),
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const FeedbackScreen(),
+            ),
           ),
         ],
       ),

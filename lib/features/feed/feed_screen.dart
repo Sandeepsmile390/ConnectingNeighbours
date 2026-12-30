@@ -117,14 +117,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
               ],
             )
           : null,
-      floatingActionButton: isMobile
-          ? FloatingActionButton(
-              onPressed: () => _openComposer(),
-              backgroundColor: c.primary,
-              foregroundColor: c.onPrimary,
-              child: const Icon(Icons.add_rounded),
-            )
-          : null,
+      floatingActionButton: null,
       body: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(postsProvider);
@@ -184,15 +177,6 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                             ),
                             selected: selected,
                             onSelected: (_) => setState(() => _category = key),
-                            selectedColor: c.primarySoft,
-                            labelStyle: TextStyle(
-                              color: selected ? c.primary : c.secondaryText,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 12.5,
-                            ),
-                            side: BorderSide(
-                              color: selected ? c.primary : c.border,
-                            ),
                           );
                         },
                       ),

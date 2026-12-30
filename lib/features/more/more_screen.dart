@@ -182,41 +182,57 @@ class _Group extends StatelessWidget {
               final item = items[i];
               return ListTile(
                 onTap: () => context.go(item.route),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 4,
+                ),
                 leading: Container(
-                  width: 36,
-                  height: 36,
+                  width: 40,
+                  height: 40,
                   decoration: BoxDecoration(
                     color: item.color.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(11),
                   ),
-                  child: Icon(item.icon, size: 19, color: item.color),
+                  child: Icon(item.icon, size: 20, color: item.color),
                 ),
-                title: Text(item.title,
-                    style: Theme.of(context).textTheme.titleSmall),
-                subtitle: Text(item.subtitle,
-                    style: Theme.of(context).textTheme.bodySmall),
+                title: Text(
+                  item.title,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                subtitle: Text(
+                  item.subtitle,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     if (item.badge > 0)
                       Container(
-                        margin: const EdgeInsets.only(right: 6),
+                        margin: const EdgeInsets.only(right: 8),
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 7, vertical: 2),
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: c.danger,
                           borderRadius: AppSpacing.pillRadius,
                         ),
                         child: Text(
-                          '${item.badge}',
+                          item.badge > 99 ? '99+' : '${item.badge}',
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
+                            height: 1.2,
                           ),
                         ),
                       ),
-                    Icon(Icons.chevron_right_rounded, color: c.mutedText),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 20,
+                      color: c.mutedText,
+                    ),
                   ],
                 ),
               );

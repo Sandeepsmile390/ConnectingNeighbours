@@ -251,14 +251,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
               ],
             )
           : null,
-      floatingActionButton: isMobile
-          ? FloatingActionButton(
-              onPressed: () => _openComposer(),
-              backgroundColor: c.primary,
-              foregroundColor: c.onPrimary,
-              child: const Icon(Icons.add_rounded),
-            )
-          : null,
+      floatingActionButton: null,
       body: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(listingsProvider);
@@ -286,15 +279,17 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
                       tooltip: 'Sort listings',
                       initialValue: _sortBy,
                       onSelected: (v) => setState(() => _sortBy = v),
-                      icon: Container(
-                        width: 44,
-                        height: 44,
+                      padding: EdgeInsets.zero,
+                      child: Container(
+                        width: 48,
+                        height: 48,
                         decoration: BoxDecoration(
                           color: c.surface,
                           borderRadius: AppSpacing.controlRadius,
                           border: Border.all(color: c.border),
                         ),
-                        child: Icon(Icons.sort_rounded, color: c.secondaryText),
+                        child: Icon(Icons.sort_rounded,
+                            size: 20, color: c.secondaryText),
                       ),
                       itemBuilder: (_) => const [
                         PopupMenuItem(value: 'newest', child: Text('Newest')),
@@ -338,19 +333,6 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
                           selected: _typeFilter == entry.$1,
                           onSelected: (_) =>
                               setState(() => _typeFilter = entry.$1),
-                          selectedColor: c.primarySoft,
-                          labelStyle: TextStyle(
-                            color: _typeFilter == entry.$1
-                                ? c.primary
-                                : c.secondaryText,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 12.5,
-                          ),
-                          side: BorderSide(
-                            color: _typeFilter == entry.$1
-                                ? c.primary
-                                : c.border,
-                          ),
                         ),
                         const SizedBox(width: 8),
                       ],
@@ -372,7 +354,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
                         'appliances',
                         'other',
                       ]) ...[
-                        FilterChip(
+                        ChoiceChip(
                           label: Text(
                             cat == 'all'
                                 ? 'All categories'
@@ -382,7 +364,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
                           onSelected: (_) =>
                               setState(() => _categoryFilter = cat),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 8),
                       ],
                     ],
                   ),

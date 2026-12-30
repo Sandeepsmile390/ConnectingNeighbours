@@ -49,7 +49,17 @@ class AppTheme {
       dividerColor: c.border,
       textTheme: textTheme,
       extensions: [c],
-      splashFactory: InkSparkle.splashFactory,
+      splashFactory: InkRipple.splashFactory,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: _NoZoomPageTransitionsBuilder(),
+          TargetPlatform.iOS: _NoZoomPageTransitionsBuilder(),
+          TargetPlatform.linux: _NoZoomPageTransitionsBuilder(),
+          TargetPlatform.macOS: _NoZoomPageTransitionsBuilder(),
+          TargetPlatform.windows: _NoZoomPageTransitionsBuilder(),
+          TargetPlatform.fuchsia: _NoZoomPageTransitionsBuilder(),
+        },
+      ),
       appBarTheme: AppBarTheme(
         backgroundColor: c.surface,
         foregroundColor: c.foreground,
@@ -131,13 +141,51 @@ class AppTheme {
         ),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: c.surfaceMuted,
+        backgroundColor: isDark ? c.surfaceMuted : c.surface,
         selectedColor: c.primarySoft,
-        side: BorderSide(color: c.border),
+        side: WidgetStateBorderSide.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return BorderSide(color: c.primary, width: 1.2);
+          }
+          return BorderSide(color: c.border, width: 1);
+        }),
         shape: const StadiumBorder(),
-        labelStyle: textTheme.labelMedium!,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        labelStyle: textTheme.labelMedium!.copyWith(
+          fontSize: 12.5,
+          color: WidgetStateColor.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) return c.primary;
+            return c.secondaryText;
+          }),
+          fontWeight: FontWeight.w600,
+        ),
+        secondaryLabelStyle: textTheme.labelMedium!.copyWith(
+          fontSize: 12.5,
+          color: c.primary,
+          fontWeight: FontWeight.w600,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         showCheckmark: false,
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) return c.primarySoft;
+            return isDark ? c.surface : c.surface;
+          }),
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) return c.primary;
+            return c.secondaryText;
+          }),
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return BorderSide(color: c.primary, width: 1.2);
+            }
+            return BorderSide(color: c.border, width: 1);
+          }),
+          textStyle: WidgetStatePropertyAll(
+            textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+          ),
+        ),
       ),
       dividerTheme: DividerThemeData(color: c.border, thickness: 1, space: 1),
       bottomSheetTheme: BottomSheetThemeData(
@@ -157,11 +205,28 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: isDark ? c.surfaceElevated : const Color(0xFF0F172A),
+        backgroundColor: isDark ? c.surfaceElevated : const Color(0xFF0E1B1A),
         contentTextStyle: textTheme.bodyMedium?.copyWith(color: Colors.white),
         shape: RoundedRectangleBorder(borderRadius: AppSpacing.controlRadius),
       ),
     );
+  }
+}
+
+/// Removes Android Material's default zoom-in/zoom-out route transition so
+/// opening pages and pressing Back feel calm, crisp, and flat.
+class _NoZoomPageTransitionsBuilder extends PageTransitionsBuilder {
+  const _NoZoomPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    return child;
   }
 }
 

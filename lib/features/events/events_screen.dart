@@ -93,14 +93,7 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
               ],
             )
           : null,
-      floatingActionButton: isMobile
-          ? FloatingActionButton(
-              onPressed: _openComposer,
-              backgroundColor: c.primary,
-              foregroundColor: c.onPrimary,
-              child: const Icon(Icons.add_rounded),
-            )
-          : null,
+      floatingActionButton: null,
       body: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(eventsProvider);
