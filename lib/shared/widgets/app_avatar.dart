@@ -36,6 +36,7 @@ class AppAvatar extends StatelessWidget {
               fit: BoxFit.cover,
               width: size,
               height: size,
+              cacheWidth: (size * 3).round(),
               errorBuilder: (_, __, ___) => _Initials(
                 initials: initialsOf(name),
                 size: size,

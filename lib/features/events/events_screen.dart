@@ -345,7 +345,7 @@ class _EventsScreenState extends ConsumerState<EventsScreen> {
                     );
                   },
                 ),
-                const SizedBox(height: 76),
+                const SizedBox(height: 108),
               ],
             ),
           ),

@@ -9,6 +9,10 @@ class PreferencesStorage {
   static const _savedListingsKey = 'cn_saved_listings';
   static const _savedHostelsKey = 'cn_saved_hostels';
   static const _lastSeenNotifKey = 'cn_last_seen_notifications_ms';
+  static const _seenSystemNotifIdsKey = 'cn_seen_system_notif_ids';
+  static const _notifPrefMessagesKey = 'cn_notif_messages';
+  static const _notifPrefAlertsKey = 'cn_notif_alerts';
+  static const _notifPrefCommunityKey = 'cn_notif_community';
   static const _postponedVersionKey = 'cn_postponed_version';
   static const _cachePrefix = 'cn_cache_';
 
@@ -41,6 +45,39 @@ class PreferencesStorage {
   Future<void> setLastSeenNotificationsMs(int ms) async {
     final p = await _prefs;
     await p.setInt(_lastSeenNotifKey, ms);
+  }
+
+  Future<Set<String>> getSeenSystemNotifIds() async {
+    final p = await _prefs;
+    return (p.getStringList(_seenSystemNotifIdsKey) ?? const <String>[]).toSet();
+  }
+
+  Future<void> setSeenSystemNotifIds(Set<String> ids) async {
+    final p = await _prefs;
+    final trimmed = ids.length > 200 ? ids.toList().sublist(ids.length - 200) : ids.toList();
+    await p.setStringList(_seenSystemNotifIdsKey, trimmed);
+  }
+
+  Future<bool> getNotifPref(String channel) async {
+    final p = await _prefs;
+    return switch (channel) {
+      'messages' => p.getBool(_notifPrefMessagesKey) ?? true,
+      'alerts' => p.getBool(_notifPrefAlertsKey) ?? true,
+      'community' => p.getBool(_notifPrefCommunityKey) ?? true,
+      _ => true,
+    };
+  }
+
+  Future<void> setNotifPref(String channel, bool enabled) async {
+    final p = await _prefs;
+    switch (channel) {
+      case 'messages':
+        await p.setBool(_notifPrefMessagesKey, enabled);
+      case 'alerts':
+        await p.setBool(_notifPrefAlertsKey, enabled);
+      case 'community':
+        await p.setBool(_notifPrefCommunityKey, enabled);
+    }
   }
 
   Future<String?> getPostponedVersion() async {

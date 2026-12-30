@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
+import '../../shared/widgets/adaptive_shell.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
@@ -85,7 +85,7 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
           ? AppBar(
               leading: IconButton(
                 icon: const Icon(Icons.arrow_back_rounded),
-                onPressed: () => context.go('/more'),
+                onPressed: () => AdaptiveShell.goBack(context),
               ),
               title: const Text('Safety Alerts'),
             )

@@ -581,7 +581,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
                     );
                   },
                 ),
-                const SizedBox(height: 76),
+                const SizedBox(height: 108),
               ],
             ),
           ),

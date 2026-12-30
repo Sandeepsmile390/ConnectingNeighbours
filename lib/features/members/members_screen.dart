@@ -8,6 +8,7 @@ import '../../core/utils/search_utils.dart';
 import '../../core/utils/url_utils.dart';
 import '../../shared/models/models.dart';
 import '../../shared/providers/app_providers.dart';
+import '../../shared/widgets/adaptive_shell.dart';
 import '../../shared/widgets/app_avatar.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/responsive_layout.dart';
@@ -143,7 +144,7 @@ class _MembersScreenState extends ConsumerState<MembersScreen> {
           ? AppBar(
               leading: IconButton(
                 icon: const Icon(Icons.arrow_back_rounded),
-                onPressed: () => context.go('/more'),
+                onPressed: () => AdaptiveShell.goBack(context),
               ),
               title: const Text('Neighbors'),
             )

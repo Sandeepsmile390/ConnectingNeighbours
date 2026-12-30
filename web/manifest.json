@@ -4,7 +4,7 @@
   "start_url": ".",
   "display": "standalone",
   "background_color": "#F5F6F8",
-  "theme_color": "#0D9488",
+  "theme_color": "#006C66",
   "description": "Hyperlocal community platform for residential societies and colonies.",
   "orientation": "portrait-primary",
   "prefer_related_applications": false,

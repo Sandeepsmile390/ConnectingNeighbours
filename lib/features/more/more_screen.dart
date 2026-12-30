@@ -35,12 +35,23 @@ class MoreScreen extends ConsumerWidget {
     return Scaffold(
       backgroundColor: c.background,
       appBar: AppBar(title: const Text('More')),
-      body: SingleChildScrollView(
-        child: PageContainer(
-          maxWidth: 680,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+      body: RefreshIndicator(
+        color: c.primary,
+        onRefresh: () async {
+          ref.invalidate(conversationsProvider);
+          ref.invalidate(alertsProvider);
+          if (user?.isColonyAdmin == true) {
+            ref.invalidate(pendingMembersProvider);
+          }
+          await ref.read(authProvider.notifier).refreshUser();
+        },
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: PageContainer(
+            maxWidth: 680,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
               // Profile Card
               AppCard(
                 onTap: () => context.go('/profile'),
@@ -113,10 +124,11 @@ class MoreScreen extends ConsumerWidget {
                       Icons.rate_review_outlined, c.warning, '/feedback'),
                 ],
               ),
-              const SizedBox(height: AppSpacing.xl),
+              const SizedBox(height: 104),
             ],
           ),
         ),
+      ),
       ),
     );
   }

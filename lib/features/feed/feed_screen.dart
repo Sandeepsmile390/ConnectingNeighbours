@@ -252,7 +252,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                     isMobile ? 16 : 24,
                     0,
                     isMobile ? 16 : 24,
-                    88,
+                    112,
                   ),
                   sliver: SliverList.separated(
                     itemCount: filtered.length,

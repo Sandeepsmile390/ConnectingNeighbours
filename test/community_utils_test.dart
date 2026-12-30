@@ -1,6 +1,9 @@
+import 'package:connecting_neighbors/core/services/app_update_service.dart';
 import 'package:connecting_neighbors/core/utils/formatters.dart';
+import 'package:connecting_neighbors/core/utils/nav_history.dart';
 import 'package:connecting_neighbors/core/utils/search_utils.dart';
 import 'package:connecting_neighbors/core/utils/validators.dart';
+import 'package:connecting_neighbors/features/chat/chat_screen.dart';
 import 'package:connecting_neighbors/shared/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -100,6 +103,99 @@ void main() {
       expect(listing.id, 7);
       expect(listing.price, 3500.5);
       expect(listing.seller.isVerified, isTrue);
+    });
+  });
+
+  group('BackNavigationStack', () {
+    test('steps back one screen at a time to home then exits', () {
+      final stack = BackNavigationStack();
+      stack.recordVisit('/feed');
+      stack.recordVisit('/marketplace');
+      stack.recordVisit('/more');
+      stack.recordVisit('/chat');
+
+      expect(stack.popTarget('/chat'), '/more');
+      expect(stack.popTarget('/more'), '/marketplace');
+      expect(stack.popTarget('/marketplace'), '/feed');
+      expect(stack.popTarget('/feed'), '/');
+      expect(stack.popTarget('/'), isNull);
+    });
+
+    test('falls back to /more for deep-linked secondary routes and resets on home', () {
+      final deep = BackNavigationStack(['/alerts']);
+      expect(deep.popTarget('/alerts'), '/more');
+      expect(deep.popTarget('/more'), '/');
+      expect(deep.popTarget('/'), isNull);
+
+      final bounced = BackNavigationStack();
+      bounced.recordVisit('/feed');
+      bounced.recordVisit('/events');
+      bounced.recordVisit('/feed');
+      expect(bounced.history, ['/', '/feed']);
+
+      bounced.recordVisit('/more');
+      bounced.recordVisit('/');
+      expect(bounced.history, ['/']);
+    });
+  });
+
+  group('App update helpers', () {
+    test('shouldOfferUpdate respects semver and Android versionCode', () {
+      AppVersionInfo info(String v, int? code) => AppVersionInfo(
+            latestVersion: v,
+            minSupportedVersion: '1.0.0',
+            apkUrl: 'https://example.com/app.apk',
+            releaseNotes: 'notes',
+            androidVersionCode: code,
+          );
+
+      expect(
+        shouldOfferUpdate(
+          info: info('2.1.0', 210),
+          installedVersion: '2.0.0',
+          installedBuildNumber: 200,
+        ),
+        isTrue,
+      );
+      expect(
+        shouldOfferUpdate(
+          info: info('2.1.0', 211),
+          installedVersion: '2.1.0',
+          installedBuildNumber: 210,
+        ),
+        isTrue,
+      );
+      expect(
+        shouldOfferUpdate(
+          info: info('2.1.0', 210),
+          installedVersion: '2.1.0',
+          installedBuildNumber: 210,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldOfferUpdate(
+          info: info('2.0.0', 220),
+          installedVersion: '2.1.0',
+          installedBuildNumber: 210,
+        ),
+        isFalse,
+      );
+    });
+
+    test('formatBytes formats zero, KB, and MB cleanly', () {
+      expect(formatBytes(0), '0 B');
+      expect(formatBytes(512 * 1024), '512 KB');
+      expect(formatBytes(58 * 1024 * 1024), '58.0 MB');
+    });
+  });
+
+  group('Chat day labels', () {
+    test('returns Today, Yesterday, and formatted date for older messages', () {
+      final now = DateTime(2026, 12, 30, 18, 0);
+      expect(formatChatDayLabel(DateTime(2026, 12, 30, 9, 15), now: now), 'Today');
+      expect(formatChatDayLabel(DateTime(2026, 12, 29, 23, 59), now: now), 'Yesterday');
+      expect(formatChatDayLabel(DateTime(2026, 12, 20, 12, 0), now: now), '20 Dec 2026');
     });
   });
 }

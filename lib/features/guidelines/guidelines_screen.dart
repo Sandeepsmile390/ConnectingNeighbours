@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
+import '../../shared/widgets/adaptive_shell.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../shared/widgets/app_card.dart';
@@ -60,7 +60,7 @@ class GuidelinesScreen extends StatelessWidget {
           ? AppBar(
               leading: IconButton(
                 icon: const Icon(Icons.arrow_back_rounded),
-                onPressed: () => context.go('/more'),
+                onPressed: () => AdaptiveShell.goBack(context),
               ),
               title: const Text('Guidelines'),
             )

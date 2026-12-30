@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/services/app_update_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
-import '../../core/utils/url_utils.dart';
 import '../../shared/models/models.dart';
 import '../../shared/providers/app_providers.dart';
 import '../../shared/widgets/app_avatar.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import '../../shared/widgets/state_views.dart';
+import '../../shared/widgets/update_sheet.dart';
 import '../auth/auth_provider.dart';
 
 class HomeScreen extends ConsumerWidget {
@@ -47,7 +48,9 @@ class HomeScreen extends ConsumerWidget {
     final activityAsync = ref.watch(recentActivityProvider);
     final events = ref.watch(eventsProvider).value ?? const [];
     final alerts = ref.watch(alertsProvider).value ?? const [];
-    final update = ref.watch(availableUpdateProvider).value;
+    final updateState = ref.watch(appUpdateProvider);
+    final showUpdateBanner =
+        updateState.hasUpdate && !updateState.dismissedBanner;
 
     final activeUrgentAlerts = alerts
         .where((a) =>
@@ -148,47 +151,95 @@ class HomeScreen extends ConsumerWidget {
                   ],
                 ),
 
-                // Optional App Update Banner
-                if (update != null) ...[
+                // Live In-App Update Banner (including background download progress)
+                if (showUpdateBanner) ...[
                   const SizedBox(height: AppSpacing.md),
                   AppCard(
                     color: c.primarySoft,
                     borderColor: c.primary.withValues(alpha: 0.3),
-                    child: Row(
+                    onTap: () => showUpdateDialogSheet(context),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Icon(Icons.system_update_rounded, color: c.primary),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Update v${update.latestVersion} available',
-                                style: theme.textTheme.titleSmall,
+                        Row(
+                          children: [
+                            Icon(
+                              updateState.stage == AppUpdateStage.readyToInstall
+                                  ? Icons.install_mobile_rounded
+                                  : Icons.system_update_rounded,
+                              color: c.primary,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    switch (updateState.stage) {
+                                      AppUpdateStage.downloading =>
+                                        'Downloading v${updateState.info?.latestVersion} (${(updateState.progress * 100).round()}%)',
+                                      AppUpdateStage.readyToInstall =>
+                                        'v${updateState.info?.latestVersion} ready to install',
+                                      _ =>
+                                        'Update v${updateState.info?.latestVersion} available',
+                                    },
+                                    style: theme.textTheme.titleSmall,
+                                  ),
+                                  Text(
+                                    updateState.stage == AppUpdateStage.downloading
+                                        ? '${formatBytes(updateState.receivedBytes)} / ${formatBytes(updateState.totalBytes)}'
+                                        : (updateState.info?.releaseNotes ?? ''),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                ],
                               ),
-                              if (update.releaseNotes.isNotEmpty)
-                                Text(
-                                  update.releaseNotes,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                            ],
+                            ),
+                            if (updateState.stage == AppUpdateStage.available)
+                              TextButton(
+                                onPressed: () => ref
+                                    .read(appUpdateProvider.notifier)
+                                    .postponeCurrent(),
+                                child: const Text('Later'),
+                              ),
+                            ElevatedButton(
+                              onPressed: () {
+                                if (updateState.stage ==
+                                    AppUpdateStage.readyToInstall) {
+                                  ref
+                                      .read(appUpdateProvider.notifier)
+                                      .installDownloadedApk();
+                                } else {
+                                  showUpdateDialogSheet(context);
+                                }
+                              },
+                              child: Text(
+                                updateState.stage == AppUpdateStage.readyToInstall
+                                    ? 'Install'
+                                    : (updateState.stage ==
+                                            AppUpdateStage.downloading
+                                        ? 'View'
+                                        : 'Update'),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (updateState.stage == AppUpdateStage.downloading) ...[
+                          const SizedBox(height: 10),
+                          ClipRRect(
+                            borderRadius: AppSpacing.pillRadius,
+                            child: LinearProgressIndicator(
+                              value: updateState.totalBytes > 0
+                                  ? updateState.progress
+                                  : null,
+                              minHeight: 5,
+                              backgroundColor: c.surface,
+                              valueColor:
+                                  AlwaysStoppedAnimation<Color>(c.primary),
+                            ),
                           ),
-                        ),
-                        TextButton(
-                          onPressed: () async {
-                            await ref
-                                .read(prefsStorageProvider)
-                                .setPostponedVersion(update.latestVersion);
-                            ref.invalidate(availableUpdateProvider);
-                          },
-                          child: const Text('Later'),
-                        ),
-                        ElevatedButton(
-                          onPressed: () => openExternalUrl(update.apkUrl),
-                          child: const Text('Update'),
-                        ),
+                        ],
                       ],
                     ),
                   ),
@@ -536,7 +587,7 @@ class HomeScreen extends ConsumerWidget {
                     );
                   },
                 ),
-                const SizedBox(height: AppSpacing.xl),
+                const SizedBox(height: 104),
               ],
             ),
           ),

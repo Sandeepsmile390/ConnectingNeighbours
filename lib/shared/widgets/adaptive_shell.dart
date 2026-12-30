@@ -1,11 +1,20 @@
+import 'dart:async';
+import 'dart:ui';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/config/app_config.dart';
+import '../../core/services/app_update_service.dart';
+import '../../core/services/notification_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
+import '../../core/utils/nav_history.dart';
 import '../../features/auth/auth_provider.dart';
+import '../models/models.dart';
 import '../providers/app_providers.dart';
+import '../providers/notification_prefs_provider.dart';
 import 'app_avatar.dart';
 
 class NavDestinationItem {
@@ -24,11 +33,13 @@ class NavDestinationItem {
   final int badgeCount;
 }
 
-/// Adaptive application shell:
-/// - Desktop Web (>= 1080px): Persistent left sidebar + clean top bar
-/// - Tablet (720–1079px): Compact navigation rail
-/// - Mobile / Android (< 720px): Refined 5-tab bottom navigation bar
-class AdaptiveShell extends ConsumerWidget {
+/// Adaptive application shell with:
+/// - Floating pill-shaped frosted bottom navigation dock on mobile (Android/phone web)
+/// - Compact navigation rail on tablets (720–1079px)
+/// - Full persistent sidebar + top bar on desktop web (>= 1080px)
+/// - Hierarchical system Back button support (`BackNavigationStack`) -> Home -> exit app
+/// - System notification channel initialization & AppState-aware polling
+class AdaptiveShell extends ConsumerStatefulWidget {
   const AdaptiveShell({
     super.key,
     required this.currentPath,
@@ -38,8 +49,189 @@ class AdaptiveShell extends ConsumerWidget {
   final String currentPath;
   final Widget child;
 
+  /// Invokes the shell's hierarchical back stack so AppBar back arrows match
+  /// the Android system Back button behavior.
+  static void goBack(BuildContext context) {
+    final state = context.findAncestorStateOfType<_AdaptiveShellState>();
+    if (state != null) {
+      state._handleSystemBack();
+    } else {
+      context.go('/');
+    }
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AdaptiveShell> createState() => _AdaptiveShellState();
+}
+
+class _AdaptiveShellState extends ConsumerState<AdaptiveShell>
+    with WidgetsBindingObserver {
+  final BackNavigationStack _navStack = BackNavigationStack();
+  Timer? _pollTimer;
+  bool _foreground = true;
+  bool _primedNotifications = false;
+  Set<String> _seenIds = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _navStack.recordVisit(widget.currentPath);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _initSystemServices());
+  }
+
+  @override
+  void didUpdateWidget(covariant AdaptiveShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.currentPath != oldWidget.currentPath) {
+      _navStack.recordVisit(widget.currentPath);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) {
+      _pollUpdates(silentInitial: false);
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _initSystemServices() async {
+    _seenIds = await ref.read(prefsStorageProvider).getSeenSystemNotifIds();
+    await NotificationService.instance.initialize(
+      onTap: (payload) {
+        if (!mounted) return;
+        if (payload.startsWith('install_update:')) {
+          final path = payload.substring('install_update:'.length);
+          ref.read(appUpdateProvider.notifier).installDownloadedApk(path);
+          return;
+        }
+        if (payload == 'update_progress') {
+          context.go('/profile');
+          return;
+        }
+        if (payload.startsWith('/')) {
+          context.go(payload);
+        }
+      },
+    );
+
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      await NotificationService.instance.requestPermission();
+    }
+
+    // Perform silent background update check once per session
+    ref.read(appUpdateProvider.notifier).checkForUpdates(silent: true);
+
+    // Prime seen IDs silently so existing items don't spam notifications on boot
+    await _pollUpdates(silentInitial: true);
+
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(
+      AppConfig.activityPollInterval,
+      (_) => _pollUpdates(silentInitial: false),
+    );
+  }
+
+  Future<void> _pollUpdates({required bool silentInitial}) async {
+    if (!mounted || !_foreground) return;
+    final auth = ref.read(authProvider);
+    if (!auth.isAuthenticated || auth.needsOnboarding) return;
+
+    try {
+      final prefs = ref.read(notificationPrefsProvider);
+      ref.invalidate(conversationsProvider);
+      ref.invalidate(alertsProvider);
+      ref.invalidate(recentActivityProvider);
+
+      final conversations = await ref
+          .read(conversationsProvider.future)
+          .catchError((_) => const <Conversation>[]);
+      final alerts = await ref
+          .read(alertsProvider.future)
+          .catchError((_) => const <SafetyAlert>[]);
+      final activity = await ref
+          .read(recentActivityProvider.future)
+          .catchError((_) => const <ActivityItem>[]);
+
+      bool changed = false;
+
+      for (final cv in conversations) {
+        if (cv.unreadCount <= 0) continue;
+        final key = 'msg:${cv.lastMessage.id}';
+        if (!_seenIds.add(key)) continue;
+        changed = true;
+        if (_primedNotifications && !silentInitial && prefs.messages) {
+          await NotificationService.instance.showMessage(
+            id: cv.lastMessage.id,
+            title: cv.neighbor.name,
+            body: cv.lastMessage.content,
+            payload: '/chat?neighborId=${cv.neighbor.id}',
+          );
+        }
+      }
+
+      for (final alert in alerts) {
+        if (alert.isResolved) continue;
+        final key = 'alert:${alert.id}';
+        if (!_seenIds.add(key)) continue;
+        changed = true;
+        if (_primedNotifications && !silentInitial && prefs.alerts) {
+          final isUrgent =
+              alert.severity == 'emergency' || alert.severity == 'high';
+          await NotificationService.instance.showAlert(
+            id: 20000 + alert.id,
+            title: isUrgent ? 'Safety Alert: ${alert.title}' : alert.title,
+            body: alert.description,
+            payload: '/alerts',
+          );
+        }
+      }
+
+      for (final item in activity) {
+        if (item.type == 'alert') continue;
+        final key = 'act:${item.id}';
+        if (!_seenIds.add(key)) continue;
+        changed = true;
+        if (_primedNotifications && !silentInitial && prefs.community) {
+          await NotificationService.instance.showCommunity(
+            id: 40000 + item.id.hashCode.abs() % 50000,
+            title: '${item.actorName} · ${item.title}',
+            body: item.description,
+            payload: item.route,
+          );
+        }
+      }
+
+      _primedNotifications = true;
+      if (changed) {
+        await ref
+            .read(prefsStorageProvider)
+            .setSeenSystemNotifIds(_seenIds);
+      }
+    } catch (_) {
+      // Fail quietly on background polling
+    }
+  }
+
+  void _handleSystemBack() {
+    final target = _navStack.popTarget(widget.currentPath);
+    if (target == null) {
+      SystemNavigator.pop();
+      return;
+    }
+    context.go(target);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final c = context.colors;
     final auth = ref.watch(authProvider);
     final user = auth.user;
@@ -186,23 +378,22 @@ class AdaptiveShell extends ConsumerWidget {
     ];
 
     void toggleTheme() {
-      final next =
-          isDark ? ThemeMode.light : ThemeMode.dark;
-      if (themeMode == next) {
-        ref.read(themeModeProvider.notifier).setMode(ThemeMode.system);
-      } else {
-        ref.read(themeModeProvider.notifier).setMode(next);
-      }
+      final next = isDark ? ThemeMode.light : ThemeMode.dark;
+      ref
+          .read(themeModeProvider.notifier)
+          .setMode(themeMode == next ? ThemeMode.system : next);
     }
 
+    Widget shellBody;
+
     if (AppBreakpoints.isDesktop(context)) {
-      return Scaffold(
+      shellBody = Scaffold(
         backgroundColor: c.background,
         body: Row(
           children: [
             _DesktopSidebar(
               items: allItems,
-              currentPath: currentPath,
+              currentPath: widget.currentPath,
               userName: user?.name ?? 'Neighbor',
               userSubtitle: user?.isColonyAdmin == true
                   ? 'Colony Admin'
@@ -218,7 +409,8 @@ class AdaptiveShell extends ConsumerWidget {
                 children: [
                   Container(
                     height: 60,
-                    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
                     decoration: BoxDecoration(
                       color: c.surface,
                       border: Border(bottom: BorderSide(color: c.border)),
@@ -226,15 +418,19 @@ class AdaptiveShell extends ConsumerWidget {
                     child: Row(
                       children: [
                         Text(
-                          _titleForRoute(currentPath),
+                          _titleForRoute(widget.currentPath),
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
                         const Spacer(),
                         IconButton(
-                          tooltip: isDark ? 'Switch to light mode' : 'Switch to dark mode',
+                          tooltip: isDark
+                              ? 'Switch to light mode'
+                              : 'Switch to dark mode',
                           onPressed: toggleTheme,
                           icon: Icon(
-                            isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+                            isDark
+                                ? Icons.light_mode_outlined
+                                : Icons.dark_mode_outlined,
                             color: c.secondaryText,
                           ),
                         ),
@@ -269,18 +465,16 @@ class AdaptiveShell extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  Expanded(child: child),
+                  Expanded(child: widget.child),
                 ],
               ),
             ),
           ],
         ),
       );
-    }
-
-    if (AppBreakpoints.isTablet(context)) {
-      final railIndex = _activeTabIndex(mobileTabs, currentPath);
-      return Scaffold(
+    } else if (AppBreakpoints.isTablet(context)) {
+      final railIndex = _activeTabIndex(mobileTabs, widget.currentPath);
+      shellBody = Scaffold(
         backgroundColor: c.background,
         body: Row(
           children: [
@@ -360,74 +554,53 @@ class AdaptiveShell extends ConsumerWidget {
                     .toList(),
               ),
             ),
-            Expanded(child: child),
+            Expanded(child: widget.child),
           ],
         ),
       );
+    } else {
+      final showPillNav = const {
+        '/',
+        '/feed',
+        '/marketplace',
+        '/events',
+        '/more',
+      }.contains(widget.currentPath);
+      final selectedIdx = _activeTabIndex(mobileTabs, widget.currentPath);
+
+      shellBody = Scaffold(
+        backgroundColor: c.background,
+        extendBody: showPillNav,
+        body: widget.child,
+        bottomNavigationBar: showPillNav
+            ? _FloatingPillNavBar(
+                items: mobileTabs,
+                selectedIndex: selectedIdx,
+                onSelect: (index) {
+                  final target = mobileTabs[index].route;
+                  if (target == widget.currentPath) return;
+                  HapticFeedback.selectionClick();
+                  context.go(target);
+                },
+              )
+            : null,
+      );
     }
 
-    // Mobile / Android layout
-    final showBottomNav = const {
-      '/',
-      '/feed',
-      '/marketplace',
-      '/events',
-      '/more',
-    }.contains(currentPath);
-
-    return Scaffold(
-      backgroundColor: c.background,
-      body: child,
-      bottomNavigationBar: showBottomNav
-          ? Container(
-              decoration: BoxDecoration(
-                color: c.navBar,
-                border: Border(top: BorderSide(color: c.border, width: 1)),
-              ),
-              child: SafeArea(
-                top: false,
-                child: NavigationBar(
-                  height: 66,
-                  backgroundColor: Colors.transparent,
-                  surfaceTintColor: Colors.transparent,
-                  indicatorColor: c.primarySoft,
-                  elevation: 0,
-                  selectedIndex: _activeTabIndex(mobileTabs, currentPath),
-                  onDestinationSelected: (i) => context.go(mobileTabs[i].route),
-                  destinations: mobileTabs
-                      .map(
-                        (item) => NavigationDestination(
-                          icon: Badge(
-                            isLabelVisible: item.badgeCount > 0,
-                            label: Text(
-                              item.badgeCount > 99 ? '99+' : '${item.badgeCount}',
-                            ),
-                            backgroundColor: c.danger,
-                            child: Icon(item.icon, color: c.mutedText),
-                          ),
-                          selectedIcon: Badge(
-                            isLabelVisible: item.badgeCount > 0,
-                            label: Text(
-                              item.badgeCount > 99 ? '99+' : '${item.badgeCount}',
-                            ),
-                            backgroundColor: c.danger,
-                            child: Icon(item.selectedIcon, color: c.primary),
-                          ),
-                          label: item.label,
-                        ),
-                      )
-                      .toList(),
-                ),
-              ),
-            )
-          : null,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _handleSystemBack();
+      },
+      child: shellBody,
     );
   }
 
   int _activeTabIndex(List<NavDestinationItem> tabs, String path) {
     final idx = tabs.indexWhere((t) => t.route == path);
     if (idx >= 0) return idx;
-    return tabs.length - 1; // "More" for secondary routes
+    return tabs.length - 1;
   }
 
   String _titleForRoute(String path) => switch (path) {
@@ -449,6 +622,157 @@ class AdaptiveShell extends ConsumerWidget {
         '/more' => 'More',
         _ => AppConfig.appName,
       };
+}
+
+/// Floating frosted pill-shaped bottom navigation bar with smooth spring-like
+/// expanding active tab indicator.
+class _FloatingPillNavBar extends StatelessWidget {
+  const _FloatingPillNavBar({
+    required this.items,
+    required this.selectedIndex,
+    required this.onSelect,
+  });
+
+  final List<NavDestinationItem> items;
+  final int selectedIndex;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final duration = reduceMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 260);
+
+    return RepaintBoundary(
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+          child: Container(
+            height: 64,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(32),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.10),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(32),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: (isDark ? c.surfaceElevated : Colors.white)
+                        .withValues(alpha: isDark ? 0.86 : 0.90),
+                    borderRadius: BorderRadius.circular(32),
+                    border: Border.all(
+                      color: c.border.withValues(alpha: isDark ? 0.8 : 0.9),
+                      width: 1,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: List.generate(items.length, (i) {
+                      final item = items[i];
+                      final selected = i == selectedIndex;
+
+                      return Expanded(
+                        flex: selected ? 16 : 10,
+                        child: Semantics(
+                          button: true,
+                          selected: selected,
+                          label: item.label,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(26),
+                            onTap: () => onSelect(i),
+                            child: AnimatedContainer(
+                              duration: duration,
+                              curve: Curves.easeOutCubic,
+                              height: 50,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: selected ? 10 : 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? c.primarySoft
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(26),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  AnimatedScale(
+                                    scale: selected ? 1.06 : 0.96,
+                                    duration: duration,
+                                    curve: Curves.easeOutBack,
+                                    child: Badge(
+                                      isLabelVisible: item.badgeCount > 0,
+                                      label: Text(
+                                        item.badgeCount > 99
+                                            ? '99+'
+                                            : '${item.badgeCount}',
+                                        style: const TextStyle(fontSize: 9.5),
+                                      ),
+                                      backgroundColor: c.danger,
+                                      child: Icon(
+                                        selected
+                                            ? item.selectedIcon
+                                            : item.icon,
+                                        size: 21,
+                                        color: selected
+                                            ? c.primary
+                                            : c.mutedText,
+                                      ),
+                                    ),
+                                  ),
+                                  AnimatedSize(
+                                    duration: duration,
+                                    curve: Curves.easeOutCubic,
+                                    child: selected
+                                        ? Flexible(
+                                            child: Padding(
+                                              padding: const EdgeInsets.only(
+                                                  left: 6),
+                                              child: Text(
+                                                item.label,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: c.primary,
+                                                  letterSpacing: -0.1,
+                                                ),
+                                              ),
+                                            ),
+                                          )
+                                        : const SizedBox.shrink(),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _DesktopSidebar extends StatelessWidget {
@@ -540,8 +864,9 @@ class _DesktopSidebar extends StatelessWidget {
                                 item.label,
                                 style: TextStyle(
                                   fontSize: 13.5,
-                                  fontWeight:
-                                      active ? FontWeight.w600 : FontWeight.w500,
+                                  fontWeight: active
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
                                   color: active ? c.primary : c.foreground,
                                 ),
                               ),
@@ -645,4 +970,3 @@ class _DesktopSidebar extends StatelessWidget {
     );
   }
 }
-

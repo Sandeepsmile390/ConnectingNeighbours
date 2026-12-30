@@ -123,56 +123,185 @@ class ErrorRetryView extends StatelessWidget {
   }
 }
 
-/// Soft pulsing skeleton list loader for calm perceived performance.
+/// Animated shimmer wrapper that automatically respects reduced-motion settings.
+class ShimmerContainer extends StatefulWidget {
+  const ShimmerContainer({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<ShimmerContainer> createState() => _ShimmerContainerState();
+}
+
+class _ShimmerContainerState extends State<ShimmerContainer>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1250),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (reduceMotion) return widget.child;
+
+    final c = context.colors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final highlight = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : Colors.white.withValues(alpha: 0.65);
+
+    return AnimatedBuilder(
+      animation: _controller,
+      child: widget.child,
+      builder: (_, child) {
+        final slide = -1.2 + (_controller.value * 2.4);
+        return ShaderMask(
+          blendMode: BlendMode.srcATop,
+          shaderCallback: (bounds) => LinearGradient(
+            begin: Alignment(slide - 0.5, 0),
+            end: Alignment(slide + 0.5, 0),
+            colors: [
+              c.surfaceMuted.withValues(alpha: 0),
+              highlight,
+              c.surfaceMuted.withValues(alpha: 0),
+            ],
+            stops: const [0.0, 0.5, 1.0],
+          ).createShader(bounds),
+          child: child,
+        );
+      },
+    );
+  }
+}
+
+/// Shimmer skeleton list placeholder tailored for cards, feeds, and activity rows.
 class SkeletonListView extends StatelessWidget {
   const SkeletonListView({
     super.key,
     this.itemCount = 4,
     this.itemHeight = 112,
+    this.compact = false,
   });
 
   final int itemCount;
   final double itemHeight;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return ListView.separated(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(AppSpacing.md),
-      itemCount: itemCount,
-      separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.sm),
-      itemBuilder: (_, __) => Container(
-        height: itemHeight,
-        decoration: BoxDecoration(
-          color: c.surface,
-          borderRadius: AppSpacing.cardRadius,
-          border: Border.all(color: c.border),
-        ),
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                _SkeletonBox(width: 36, height: 36, radius: 999, color: c.surfaceMuted),
-                const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _SkeletonBox(width: 140, height: 12, color: c.surfaceMuted),
-                    const SizedBox(height: 6),
-                    _SkeletonBox(width: 80, height: 10, color: c.surfaceMuted),
-                  ],
-                ),
-              ],
+    return RepaintBoundary(
+      child: ShimmerContainer(
+        child: ListView.separated(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: EdgeInsets.symmetric(vertical: compact ? 4 : AppSpacing.sm),
+          itemCount: itemCount,
+          separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.sm),
+          itemBuilder: (_, __) => Container(
+            height: itemHeight,
+            decoration: BoxDecoration(
+              color: c.surface,
+              borderRadius: AppSpacing.cardRadius,
+              border: Border.all(color: c.border),
             ),
-            const Spacer(),
-            _SkeletonBox(width: double.infinity, height: 12, color: c.surfaceMuted),
-            const SizedBox(height: 8),
-            _SkeletonBox(width: 180, height: 12, color: c.surfaceMuted),
-          ],
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: compact
+                ? Row(
+                    children: [
+                      _SkeletonBox(
+                        width: 40,
+                        height: 40,
+                        radius: 10,
+                        color: c.surfaceMuted,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _SkeletonBox(
+                              width: 180,
+                              height: 12,
+                              color: c.surfaceMuted,
+                            ),
+                            const SizedBox(height: 8),
+                            _SkeletonBox(
+                              width: 110,
+                              height: 10,
+                              color: c.surfaceMuted,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          _SkeletonBox(
+                            width: 36,
+                            height: 36,
+                            radius: 999,
+                            color: c.surfaceMuted,
+                          ),
+                          const SizedBox(width: 12),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _SkeletonBox(
+                                width: 140,
+                                height: 12,
+                                color: c.surfaceMuted,
+                              ),
+                              const SizedBox(height: 6),
+                              _SkeletonBox(
+                                width: 84,
+                                height: 10,
+                                color: c.surfaceMuted,
+                              ),
+                            ],
+                          ),
+                          const Spacer(),
+                          _SkeletonBox(
+                            width: 66,
+                            height: 22,
+                            radius: 999,
+                            color: c.surfaceMuted,
+                          ),
+                        ],
+                      ),
+                      const Spacer(),
+                      _SkeletonBox(
+                        width: double.infinity,
+                        height: 12,
+                        color: c.surfaceMuted,
+                      ),
+                      const SizedBox(height: 8),
+                      _SkeletonBox(
+                        width: 190,
+                        height: 12,
+                        color: c.surfaceMuted,
+                      ),
+                    ],
+                  ),
+          ),
         ),
       ),
     );
@@ -220,4 +349,3 @@ void showAppSnack(
     ),
   );
 }
-

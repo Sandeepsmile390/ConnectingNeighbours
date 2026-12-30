@@ -1,21 +1,24 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../core/config/app_config.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_endpoints.dart';
+import '../../core/services/app_update_service.dart';
+import '../../core/services/notification_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
-import '../../core/utils/formatters.dart';
-import '../../core/utils/url_utils.dart';
 import '../../core/utils/validators.dart';
 import '../../shared/models/models.dart';
 import '../../shared/providers/app_providers.dart';
+import '../../shared/providers/notification_prefs_provider.dart';
+import '../../shared/widgets/adaptive_shell.dart';
 import '../../shared/widgets/app_avatar.dart';
 import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import '../../shared/widgets/state_views.dart';
 import '../../shared/widgets/status_badge.dart';
+import '../../shared/widgets/update_sheet.dart';
 import '../auth/auth_provider.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -26,8 +29,6 @@ class ProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
-  bool _checkingUpdate = false;
-
   void _openEdit(NeighborhoodUser user) {
     final nameCtrl = TextEditingController(text: user.name);
     final aptCtrl = TextEditingController(text: user.apartment ?? '');
@@ -92,8 +93,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: linkedInCtrl,
-                  decoration:
-                      const InputDecoration(labelText: 'LinkedIn URL (optional)'),
+                  decoration: const InputDecoration(
+                      labelText: 'LinkedIn URL (optional)'),
                   validator: Validators.optionalUrl,
                 ),
                 const SizedBox(height: 12),
@@ -133,12 +134,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           .read(authProvider.notifier)
                           .updateLocalUser(NeighborhoodUser.fromJson(updated));
                       ref.invalidate(membersProvider);
-                      if (ctx.mounted) {
-                        Navigator.of(ctx).pop();
-                      }
-                      if (mounted) {
-                        showAppSnack(context, 'Profile updated');
-                      }
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                      if (mounted) showAppSnack(context, 'Profile updated');
                     } on ApiException catch (e) {
                       if (mounted) {
                         showAppSnack(context, e.message, isError: true);
@@ -155,39 +152,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
-  Future<void> _checkForUpdates() async {
-    if (_checkingUpdate) return;
-    setState(() => _checkingUpdate = true);
-    try {
-      ref.invalidate(appVersionInfoProvider);
-      final info = await ref.read(appVersionInfoProvider.future);
-      if (!mounted) return;
-      if (info == null) {
-        showAppSnack(context, 'Could not check for updates right now.',
-            isError: true);
-        return;
-      }
-      if (isNewerVersion(info.latestVersion, AppConfig.appVersion)) {
-        final shouldOpen = await showConfirmDialog(
-          context,
-          title: 'Update v${info.latestVersion} available',
-          message: info.releaseNotes.isEmpty
-              ? 'A newer version of Connecting Neighbors is ready.'
-              : info.releaseNotes,
-          confirmLabel: 'Download APK',
-          cancelLabel: 'Later',
-        );
-        if (shouldOpen) {
-          await openExternalUrl(info.apkUrl);
-        }
-      } else {
-        showAppSnack(context, 'You are on the latest version (v${AppConfig.appVersion}).');
-      }
-    } finally {
-      if (mounted) setState(() => _checkingUpdate = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -195,9 +159,23 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final isMobile = AppBreakpoints.isMobile(context);
     final user = ref.watch(authProvider).user;
     final themeMode = ref.watch(themeModeProvider);
+    final notifPrefs = ref.watch(notificationPrefsProvider);
+    final updateState = ref.watch(appUpdateProvider);
     final savedPosts = ref.watch(savedPostsProvider);
     final savedListings = ref.watch(savedListingsProvider);
     final savedHostels = ref.watch(savedHostelsProvider);
+
+    final updateSubtitle = switch (updateState.stage) {
+      AppUpdateStage.checking => 'Checking server...',
+      AppUpdateStage.downloading =>
+        'Downloading v${updateState.info?.latestVersion} • ${(updateState.progress * 100).round()}%',
+      AppUpdateStage.readyToInstall =>
+        'v${updateState.info?.latestVersion} ready — tap to install',
+      AppUpdateStage.available =>
+        'Update v${updateState.info?.latestVersion} available',
+      _ =>
+        'Installed: v${updateState.installedVersion} (build ${updateState.installedBuildNumber})',
+    };
 
     return Scaffold(
       backgroundColor: c.background,
@@ -205,204 +183,305 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           ? AppBar(
               leading: IconButton(
                 icon: const Icon(Icons.arrow_back_rounded),
-                onPressed: () => context.go('/'),
+                onPressed: () => AdaptiveShell.goBack(context),
               ),
               title: const Text('Profile & Settings'),
             )
           : null,
       body: user == null
           ? const SizedBox.shrink()
-          : SingleChildScrollView(
-              child: PageContainer(
-                maxWidth: 720,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    AppCard(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
-                        children: [
-                          Row(
-                            children: [
-                              AppAvatar(
-                                name: user.name,
-                                imageUrl: user.avatarUrl,
-                                size: 64,
-                                showVerified: user.isVerified,
-                              ),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(user.name,
-                                        style: theme.textTheme.headlineSmall),
-                                    Text(
-                                      '@${user.username}${user.apartment != null && user.apartment!.isNotEmpty ? " · Unit ${user.apartment}" : ""}',
-                                      style: theme.textTheme.bodySmall,
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Wrap(
-                                      spacing: 6,
-                                      children: [
-                                        if (user.isColonyAdmin)
-                                          StatusBadge(
-                                            label: 'Colony Admin',
-                                            foreground: c.info,
-                                            background: c.infoSoft,
-                                          ),
-                                        StatusBadge(
-                                          label: user.isVerified
-                                              ? 'Verified'
-                                              : 'Pending approval',
-                                          foreground: user.isVerified
-                                              ? c.success
-                                              : c.warning,
-                                          background: user.isVerified
-                                              ? c.successSoft
-                                              : c.warningSoft,
-                                        ),
-                                      ],
-                                    ),
-                                  ],
+          : RefreshIndicator(
+              color: c.primary,
+              onRefresh: () async {
+                await ref.read(authProvider.notifier).refreshUser();
+                await ref
+                    .read(appUpdateProvider.notifier)
+                    .checkForUpdates(silent: true);
+              },
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                child: PageContainer(
+                  maxWidth: 720,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      AppCard(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          children: [
+                            Row(
+                              children: [
+                                AppAvatar(
+                                  name: user.name,
+                                  imageUrl: user.avatarUrl,
+                                  size: 64,
+                                  showVerified: user.isVerified,
                                 ),
+                                const SizedBox(width: 16),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(user.name,
+                                          style: theme.textTheme.headlineSmall),
+                                      Text(
+                                        '@${user.username}${user.apartment != null && user.apartment!.isNotEmpty ? " · Unit ${user.apartment}" : ""}',
+                                        style: theme.textTheme.bodySmall,
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Wrap(
+                                        spacing: 6,
+                                        children: [
+                                          if (user.isColonyAdmin)
+                                            StatusBadge(
+                                              label: 'Colony Admin',
+                                              foreground: c.info,
+                                              background: c.infoSoft,
+                                            ),
+                                          StatusBadge(
+                                            label: user.isVerified
+                                                ? 'Verified'
+                                                : 'Pending approval',
+                                            foreground: user.isVerified
+                                                ? c.success
+                                                : c.warning,
+                                            background: user.isVerified
+                                                ? c.successSoft
+                                                : c.warningSoft,
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (user.bio != null &&
+                                user.bio!.trim().isNotEmpty) ...[
+                              const SizedBox(height: 14),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(user.bio!,
+                                    style: theme.textTheme.bodyMedium),
                               ),
                             ],
-                          ),
-                          if (user.bio != null && user.bio!.trim().isNotEmpty) ...[
-                            const SizedBox(height: 14),
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: Text(user.bio!,
-                                  style: theme.textTheme.bodyMedium),
+                            const SizedBox(height: 16),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: () => _openEdit(user),
+                                icon: const Icon(Icons.edit_outlined, size: 17),
+                                label: const Text('Edit profile'),
+                              ),
                             ),
                           ],
-                          const SizedBox(height: 16),
-                          SizedBox(
-                            width: double.infinity,
-                            child: OutlinedButton.icon(
-                              onPressed: () => _openEdit(user),
-                              icon: const Icon(Icons.edit_outlined, size: 17),
-                              label: const Text('Edit profile'),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
+                      const SizedBox(height: AppSpacing.lg),
 
-                    // Appearance
-                    Text('APPEARANCE', style: theme.textTheme.labelSmall),
-                    const SizedBox(height: 8),
-                    AppCard(
-                      child: SegmentedButton<ThemeMode>(
-                        segments: const [
-                          ButtonSegment(
-                            value: ThemeMode.system,
-                            icon: Icon(Icons.brightness_auto_outlined, size: 16),
-                            label: Text('System'),
-                          ),
-                          ButtonSegment(
-                            value: ThemeMode.light,
-                            icon: Icon(Icons.light_mode_outlined, size: 16),
-                            label: Text('Light'),
-                          ),
-                          ButtonSegment(
-                            value: ThemeMode.dark,
-                            icon: Icon(Icons.dark_mode_outlined, size: 16),
-                            label: Text('Dark'),
-                          ),
-                        ],
-                        selected: {themeMode},
-                        onSelectionChanged: (s) => ref
-                            .read(themeModeProvider.notifier)
-                            .setMode(s.first),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-
-                    // Saved & App Info
-                    Text('BOOKMARKS & APP', style: theme.textTheme.labelSmall),
-                    const SizedBox(height: 8),
-                    AppCard(
-                      padding: EdgeInsets.zero,
-                      child: Column(
-                        children: [
-                          ListTile(
-                            leading: Icon(Icons.bookmark_outline_rounded,
-                                color: c.primary),
-                            title: const Text('Saved items'),
-                            subtitle: Text(
-                              '${savedPosts.length} posts · ${savedListings.length} listings · ${savedHostels.length} hostels',
+                      // Appearance
+                      Text('APPEARANCE', style: theme.textTheme.labelSmall),
+                      const SizedBox(height: 8),
+                      AppCard(
+                        child: SegmentedButton<ThemeMode>(
+                          segments: const [
+                            ButtonSegment(
+                              value: ThemeMode.system,
+                              icon:
+                                  Icon(Icons.brightness_auto_outlined, size: 16),
+                              label: Text('System'),
                             ),
-                            trailing: Icon(Icons.chevron_right_rounded,
-                                color: c.mutedText),
-                            onTap: () => context.go('/feed'),
-                          ),
-                          const Divider(height: 1),
-                          ListTile(
-                            leading: Icon(Icons.system_update_rounded,
-                                color: c.info),
-                            title: const Text('Check for updates'),
-                            subtitle: Text('Installed: v${AppConfig.appVersion} (build ${AppConfig.androidVersionCode})'),
-                            trailing: _checkingUpdate
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2),
-                                  )
-                                : Icon(Icons.chevron_right_rounded,
-                                    color: c.mutedText),
-                            onTap: _checkForUpdates,
-                          ),
-                          const Divider(height: 1),
-                          ListTile(
-                            leading: Icon(Icons.menu_book_outlined,
-                                color: c.secondaryText),
-                            title: const Text('Community Guidelines'),
-                            trailing: Icon(Icons.chevron_right_rounded,
-                                color: c.mutedText),
-                            onTap: () => context.go('/guidelines'),
-                          ),
-                          const Divider(height: 1),
-                          ListTile(
-                            leading: Icon(Icons.rate_review_outlined,
-                                color: c.warning),
-                            title: const Text('Send feedback'),
-                            trailing: Icon(Icons.chevron_right_rounded,
-                                color: c.mutedText),
-                            onTap: () => context.go('/feedback'),
-                          ),
-                        ],
+                            ButtonSegment(
+                              value: ThemeMode.light,
+                              icon: Icon(Icons.light_mode_outlined, size: 16),
+                              label: Text('Light'),
+                            ),
+                            ButtonSegment(
+                              value: ThemeMode.dark,
+                              icon: Icon(Icons.dark_mode_outlined, size: 16),
+                              label: Text('Dark'),
+                            ),
+                          ],
+                          selected: {themeMode},
+                          onSelectionChanged: (s) => ref
+                              .read(themeModeProvider.notifier)
+                              .setMode(s.first),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        final ok = await showConfirmDialog(
-                          context,
-                          title: 'Log out?',
-                          message: 'You can sign back in with Google anytime.',
-                          confirmLabel: 'Log out',
-                          isDestructive: true,
-                        );
-                        if (ok) {
-                          await ref.read(authProvider.notifier).logout();
-                        }
-                      },
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: c.danger,
-                        side: BorderSide(color: c.danger.withValues(alpha: 0.4)),
+                      const SizedBox(height: AppSpacing.lg),
+
+                      // Notification Channels
+                      Text('NOTIFICATION CHANNELS',
+                          style: theme.textTheme.labelSmall),
+                      const SizedBox(height: 8),
+                      AppCard(
+                        padding: EdgeInsets.zero,
+                        child: Column(
+                          children: [
+                            SwitchListTile(
+                              title: const Text('Messages'),
+                              subtitle: const Text(
+                                  'Direct neighbor chats & unread replies'),
+                              value: notifPrefs.messages,
+                              onChanged: (v) => ref
+                                  .read(notificationPrefsProvider.notifier)
+                                  .toggle('messages', v),
+                            ),
+                            const Divider(height: 1),
+                            SwitchListTile(
+                              title: const Text('Safety alerts'),
+                              subtitle: const Text(
+                                  'High-priority & emergency warnings'),
+                              value: notifPrefs.alerts,
+                              onChanged: (v) => ref
+                                  .read(notificationPrefsProvider.notifier)
+                                  .toggle('alerts', v),
+                            ),
+                            const Divider(height: 1),
+                            SwitchListTile(
+                              title: const Text('Community updates'),
+                              subtitle:
+                                  const Text('Posts, listings & events'),
+                              value: notifPrefs.community,
+                              onChanged: (v) => ref
+                                  .read(notificationPrefsProvider.notifier)
+                                  .toggle('community', v),
+                            ),
+                            if (!kIsWeb &&
+                                defaultTargetPlatform ==
+                                    TargetPlatform.android) ...[
+                              const Divider(height: 1),
+                              ListTile(
+                                leading: Icon(Icons.settings_outlined,
+                                    color: c.secondaryText),
+                                title: const Text(
+                                    'System notification settings'),
+                                subtitle: const Text(
+                                    'Configure sounds, badges & lock screen'),
+                                trailing: Icon(Icons.open_in_new_rounded,
+                                    size: 18, color: c.mutedText),
+                                onTap: () => NotificationService.instance
+                                    .openSystemSettings(),
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
-                      icon: const Icon(Icons.logout_rounded, size: 18),
-                      label: const Text('Log out'),
-                    ),
-                  ],
+                      const SizedBox(height: AppSpacing.lg),
+
+                      // Saved & In-App Updates
+                      Text('BOOKMARKS & APP',
+                          style: theme.textTheme.labelSmall),
+                      const SizedBox(height: 8),
+                      AppCard(
+                        padding: EdgeInsets.zero,
+                        child: Column(
+                          children: [
+                            ListTile(
+                              leading: Icon(Icons.bookmark_outline_rounded,
+                                  color: c.primary),
+                              title: const Text('Saved items'),
+                              subtitle: Text(
+                                '${savedPosts.length} posts · ${savedListings.length} listings · ${savedHostels.length} hostels',
+                              ),
+                              trailing: Icon(Icons.chevron_right_rounded,
+                                  color: c.mutedText),
+                              onTap: () => context.go('/feed'),
+                            ),
+                            const Divider(height: 1),
+                            ListTile(
+                              leading: Icon(
+                                updateState.stage ==
+                                        AppUpdateStage.readyToInstall
+                                    ? Icons.install_mobile_rounded
+                                    : Icons.system_update_rounded,
+                                color: c.info,
+                              ),
+                              title: const Text('Check for updates'),
+                              subtitle: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(updateSubtitle),
+                                  if (updateState.stage ==
+                                      AppUpdateStage.downloading) ...[
+                                    const SizedBox(height: 6),
+                                    ClipRRect(
+                                      borderRadius: AppSpacing.pillRadius,
+                                      child: LinearProgressIndicator(
+                                        value: updateState.totalBytes > 0
+                                            ? updateState.progress
+                                            : null,
+                                        minHeight: 4,
+                                        valueColor:
+                                            AlwaysStoppedAnimation<Color>(
+                                                c.primary),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              trailing: updateState.stage ==
+                                      AppUpdateStage.checking
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2),
+                                    )
+                                  : Icon(Icons.chevron_right_rounded,
+                                      color: c.mutedText),
+                              onTap: () => showUpdateDialogSheet(context),
+                            ),
+                            const Divider(height: 1),
+                            ListTile(
+                              leading: Icon(Icons.menu_book_outlined,
+                                  color: c.secondaryText),
+                              title: const Text('Community Guidelines'),
+                              trailing: Icon(Icons.chevron_right_rounded,
+                                  color: c.mutedText),
+                              onTap: () => context.go('/guidelines'),
+                            ),
+                            const Divider(height: 1),
+                            ListTile(
+                              leading: Icon(Icons.rate_review_outlined,
+                                  color: c.warning),
+                              title: const Text('Send feedback'),
+                              trailing: Icon(Icons.chevron_right_rounded,
+                                  color: c.mutedText),
+                              onTap: () => context.go('/feedback'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final ok = await showConfirmDialog(
+                            context,
+                            title: 'Log out?',
+                            message: 'You can sign back in with Google anytime.',
+                            confirmLabel: 'Log out',
+                            isDestructive: true,
+                          );
+                          if (ok) {
+                            await ref.read(authProvider.notifier).logout();
+                          }
+                        },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: c.danger,
+                          side: BorderSide(
+                              color: c.danger.withValues(alpha: 0.4)),
+                        ),
+                        icon: const Icon(Icons.logout_rounded, size: 18),
+                        label: const Text('Log out'),
+                      ),
+                      const SizedBox(height: 40),
+                    ],
+                  ),
                 ),
               ),
             ),
     );
   }
 }
-

@@ -158,8 +158,20 @@ class ColoniesScreen extends ConsumerWidget {
               title: const Text('Colony Hub'),
             )
           : null,
-      body: SingleChildScrollView(
-        child: PageContainer(
+      body: RefreshIndicator(
+        color: c.primary,
+        onRefresh: () async {
+          ref.invalidate(coloniesProvider);
+          if (user?.isColonyAdmin == true) {
+            ref.invalidate(pendingMembersProvider);
+          }
+          await ref
+              .read(coloniesProvider.future)
+              .catchError((_) => const <Colony>[]);
+        },
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: PageContainer(
           maxWidth: 820,
           child: coloniesAsync.when(
             loading: () => const SkeletonListView(itemCount: 2),
@@ -341,6 +353,7 @@ class ColoniesScreen extends ConsumerWidget {
             },
           ),
         ),
+      ),
       ),
     );
   }
